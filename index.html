@@ -295,6 +295,57 @@ body.busy select,body.busy input{pointer-events:none;opacity:.62}
   .btn.small{padding:8px 9px}
 }
 
+/* ===== v2.2 统一弹窗交互：主世界常驻 + 遮罩半透 + 弹窗栈 ===== */
+body.modal-open{overflow:hidden}
+.modal-backdrop{position:fixed;inset:0;background:rgba(5,8,12,.58);backdrop-filter:blur(2px);
+  display:grid;place-items:center;padding:14px;animation:modalFade .22s ease-out}
+.modal{width:min(680px,100%);max-height:min(88dvh,900px);display:flex;flex-direction:column;
+  background:linear-gradient(160deg,#22304a,#161d27 55%,#131a24);
+  border:1px solid #c9a45c88;border-radius:18px;box-shadow:0 24px 60px #000c,0 0 0 1px #0008,inset 0 1px 0 #ffffff18;
+  animation:modalIn .26s cubic-bezier(.2,.9,.3,1.15)}
+.modal-event,.modal-story{border-color:#7fb5a3aa}
+.modal-confirm{width:min(480px,100%);border-color:#d9776288}
+.modal-result{width:min(520px,100%)}
+.modal-head{display:flex;align-items:center;gap:8px;padding:12px 14px 8px;border-bottom:1px solid var(--line)}
+.modal-title{flex:1;text-align:center;margin:0;font-size:17px;letter-spacing:.22em;color:var(--gold2)}
+.modal-head-spacer{width:64px;flex:0 0 auto}
+.modal-back,.modal-close{min-width:64px;min-height:44px}
+.modal-close{min-width:44px;font-size:16px}
+.modal-body{overflow-y:auto;-webkit-overflow-scrolling:touch;padding:14px 16px 16px;min-height:0}
+.modal-body>.card{margin-bottom:12px;box-shadow:none}
+.modal-foot{display:flex;gap:10px;padding:12px 16px calc(12px + env(safe-area-inset-bottom));border-top:1px solid var(--line)}
+.modal-foot .btn{flex:1;min-height:48px;font-size:15px}
+.modal-confirm-body{font-size:15px;line-height:1.85}
+.modal-result{margin:0}
+@keyframes modalFade{from{opacity:0}to{opacity:1}}
+@keyframes modalIn{from{opacity:0;transform:translateY(18px) scale(.96)}to{opacity:1;transform:none}}
+.modal.fx-lv-low{animation:none}
+.modal-backdrop:has(.fx-lv-low){animation:none}
+@media(prefers-reduced-motion:reduce){.modal,.modal-backdrop{animation:none!important}}
+/* 主世界功能入口网格 */
+.world-status{margin-bottom:14px}
+.entry-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:10px;margin-bottom:12px}
+.entry-card{display:flex;flex-direction:column;align-items:center;gap:4px;padding:16px 8px 12px;min-height:96px;
+  background:linear-gradient(160deg,var(--panel2),var(--panel));border:1px solid var(--line);border-radius:14px;
+  color:var(--text);font-family:inherit;font-size:14.5px;cursor:pointer;transition:.15s;box-shadow:0 8px 22px #0005}
+.entry-card:hover{border-color:var(--gold);transform:translateY(-2px)}
+.entry-card:active{transform:scale(.97)}
+.entry-glyph{width:44px;height:44px;display:grid;place-items:center;font-size:21px;color:var(--gold2);
+  background:radial-gradient(circle at 35% 30%,#3d5a4a,#22304a 70%);border:1px solid #c9a45c66;border-radius:50%}
+.entry-card small{color:var(--muted);font-size:11.5px}
+.dialogue-head{display:flex;gap:14px;align-items:flex-start;margin-bottom:12px}
+.dialogue-img{width:120px;height:120px;flex:0 0 auto;margin:0}
+@media(max-width:640px){
+  .modal-backdrop{padding:8px;place-items:end center}
+  .modal{max-height:92dvh;border-radius:16px 16px 12px 12px}
+  .modal-body{padding:12px}
+  .entry-grid{grid-template-columns:repeat(3,1fr);gap:8px}
+  .entry-card{min-height:88px;padding:12px 4px 10px;font-size:13.5px}
+  .dialogue-img{width:88px;height:88px}
+  .modal-title{font-size:15.5px;letter-spacing:.12em}
+}
+@media(max-width:360px){.entry-grid{grid-template-columns:repeat(3,1fr)}.entry-glyph{width:38px;height:38px;font-size:18px}}
+
 </style>
 </head>
 <body>
@@ -318,6 +369,7 @@ body.busy select,body.busy input{pointer-events:none;opacity:.62}
   </div>
 </header>
 <main id="app"><div class="card auth"><p class="slogan">载入南境…</p></div></main>
+<div id="modalRoot"></div>
 <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 <div id="fx" class="fx" hidden role="dialog" aria-label="演出（可跳过，不影响结算）"><div class="fx-inner"><div id="fxParticles" class="fx-particles" aria-hidden="true"></div><div id="fxRings"></div><div id="fxGlyph" class="fx-glyph">道</div><div id="fxText" class="fx-text"></div><button id="fxSkip" class="btn ghost" type="button">跳过演出</button><p class="fx-hint">点任意处或按 Esc 跳过 · 结算不受影响</p></div></div>
 <noscript><p style="text-align:center;padding:20px">《凡尘问道》需要启用 JavaScript 才能入南境。</p></noscript>
@@ -651,6 +703,7 @@ function imgHtml(visualId, alt, cls = '') {
   return `<img class="art ${cls}" src="${url}" alt="${esc(alt)}" data-visual="${visualId}" data-alt="${esc(alt)}" data-cls="${cls}" loading="lazy" onerror="window.__fcImgFail(this)">`;
 }
 const PLACE_VISUAL = { '石溪村':'loc_shixi','顾氏旧宅':'loc_gu_estate','栖霞门外院':'loc_qixia','白石驿道':'loc_baishi','赤砂关外':'loc_chisha' };
+const PERSON_NAME = { person_shen_yanshu:'沈砚叔', person_a_he:'阿禾', person_lu_chi:'陆迟', person_yao_shi:'药师', person_gu_wenshan:'顾闻山', person_gu_qinghe:'顾青禾', person_xu_xiansheng:'许先生', person_zhou_zhishi:'周执事', person_lin_zhao:'林照', person_meng_yi:'孟姨', person_he_zhanggui:'贺掌柜', person_tang_qi:'唐七', person_su_wan:'苏绾', person_a_cen:'阿岑', person_xing_popo:'邢婆婆', person_liang_su:'梁肃' };
 const NPC_VISUAL = { '沈砚叔':'npc_shen_yanshu','阿禾':'npc_a_he','陆迟':'npc_lu_chi','顾闻山':'npc_gu_wenshan','顾青禾':'npc_gu_qinghe','许先生':'npc_xu_xiansheng','周执事':'npc_zhou_zhishi','林照':'npc_lin_zhao','孟姨':'npc_meng_yi','贺掌柜':'npc_he_zhanggui','唐七':'npc_tang_qi','苏绾':'npc_su_wan','阿岑':'npc_a_cen','邢婆婆':'npc_xing_popo','梁肃':'npc_liang_su' };
 
 async function api(method, path, body) {
@@ -720,6 +773,98 @@ function setBusy(on) {
   // 防重复提交靠 busyCount 守卫 + CSS pointer-events（见 style.css body.busy），
   // 不改按钮 disabled，避免误启用本应禁用的按钮（如修为未达的突破钮）。
 }
+
+
+// ---------- v2.2 统一弹窗系统（Modal）：主世界常驻背景 + 单一遮罩层 + 弹窗栈 ----------
+// 规范：剧情/NPC对话/随机事件/探索发现/专属操作（修炼/功法/炼丹/炼器/交易）/行动结果
+// 一律走本系统；战斗与地图为独立界面。栈支持弹窗内再开确认弹窗、返回上一层；
+// ESC/点遮罩只关 dismissible 的顶层弹窗，待选事件与不可逆确认不误关。
+// body 可为 html 字符串或 render(el) 函数（复用现有 tab 渲染逻辑搬进弹窗，不丢功能）。
+let modalStack = [];
+let modalSeq = 0;
+function modalTop() { return modalStack[modalStack.length - 1] || null; }
+function openModal(entry) {
+  entry.id = entry.id || ('m' + (++modalSeq));
+  entry.kind = entry.kind || 'panel';
+  if (entry.dismissible === undefined) entry.dismissible = entry.kind !== 'confirm' && entry.kind !== 'event' && entry.kind !== 'story';
+  const exist = modalStack.findIndex(m => m.id === entry.id);
+  if (exist >= 0) modalStack.splice(exist, 1); // 同 id 重开移到栈顶，不叠重复层
+  modalStack.push(entry);
+  modalSync();
+  return entry;
+}
+function closeModal(id) {
+  const i = id ? modalStack.findIndex(m => m.id === id) : modalStack.length - 1;
+  if (i < 0) return null;
+  const [gone] = modalStack.splice(i, 1);
+  if (gone.onClose) gone.onClose(false);
+  modalSync();
+  return gone;
+}
+function replaceModal(entry) { // 结果弹窗替换当前层（如事件选择→事件结果），栈深不变
+  if (modalStack.length) { const old = modalStack.pop(); if (old.onClose) old.onClose(false); }
+  return openModal(entry);
+}
+function modalSync() {
+  const root = $('#modalRoot'); if (!root) return;
+  document.body.classList.toggle('modal-open', modalStack.length > 0);
+  root.innerHTML = modalStack.map((m, i) => `
+   <div class="modal-backdrop" data-modal-backdrop="${esc(m.id)}" style="z-index:${70 + i * 2}" ${i === modalStack.length - 1 ? '' : 'aria-hidden="true"'}>
+    <div class="modal modal-${esc(m.kind)} fx-lv-${fxLevel()}" role="dialog" aria-modal="true" aria-label="${esc(m.title || '弹窗')}" data-modal="${esc(m.id)}">
+      <div class="modal-head">
+        ${modalStack.length > 1 && i === modalStack.length - 1 && m.dismissible ? '<button class="btn small ghost modal-back" data-modal-back type="button">‹ 返回</button>' : '<span class="modal-head-spacer"></span>'}
+        <h2 class="modal-title">${esc(m.title || '')}</h2>
+        ${m.dismissible ? '<button class="btn small ghost modal-close" data-modal-close type="button" aria-label="关闭弹窗">✕</button>' : '<span class="modal-head-spacer"></span>'}
+      </div>
+      <div class="modal-body" data-modal-body></div>
+      ${m.footer ? `<div class="modal-foot">${m.footer}</div>` : ''}
+    </div>
+   </div>`).join('');
+  modalStack.forEach((m, i) => {
+    const layer = root.querySelector(`[data-modal-backdrop="${m.id}"]`);
+    if (!layer) return;
+    const body = layer.querySelector('[data-modal-body]');
+    if (i !== modalStack.length - 1) { body.innerHTML = ''; return; } // 只渲染顶层：下层被遮罩覆盖，避免重复拉取/重复绑定
+    if (typeof m.body === 'function') m.body(body); else body.innerHTML = m.body || '';
+    if (m.bind) m.bind(layer);
+    layer.querySelector('[data-modal-close]')?.addEventListener('click', () => closeModal(m.id));
+    layer.querySelector('[data-modal-back]')?.addEventListener('click', () => closeModal(m.id));
+    layer.addEventListener('mousedown', e => { // 点遮罩关闭：仅顶层且可关闭者，确认/待选事件不误关
+      if (e.target === layer && i === modalStack.length - 1 && m.dismissible) closeModal(m.id);
+    });
+  });
+}
+document.addEventListener('keydown', e => {
+  if (e.key !== 'Escape') return;
+  const top = modalTop();
+  if (top && top.dismissible && $('#fx').hidden) closeModal(top.id);
+});
+// 行动结果弹窗：下一步/关闭，不再只靠 toast
+function openResult(title, html, nextLabel) {
+  return openModal({ id: 'result', kind: 'result', title, dismissible: true,
+    body: `<div class="result-box modal-result">${html}</div>`,
+    footer: `<button class="btn primary" data-result-next type="button">${esc(nextLabel || '知道了')}</button>`,
+    bind: layer => { layer.querySelector('[data-result-next]').onclick = () => closeModal('result'); } });
+}
+// 不可逆/重要操作二次确认：遮罩/ESC 不误关，必须点取消或确认；后果信息由调用方明示
+function confirmModal({ title, body, confirmText = '确认', cancelText = '取消', danger = false }) {
+  return new Promise(resolve => {
+    let done = false;
+    const finish = v => { if (done) return; done = true; closeModal('confirm'); resolve(v); };
+    openModal({ id: 'confirm', kind: 'confirm', title, dismissible: false,
+      body: `<div class="modal-confirm-body">${body}</div>`,
+      footer: `<button class="btn ghost" data-confirm-no type="button">${esc(cancelText)}</button>
+               <button class="btn ${danger ? 'danger-btn' : 'primary'}" data-confirm-yes type="button">${esc(confirmText)}</button>`,
+      onClose: () => { if (!done) { done = true; resolve(false); } },
+      bind: layer => {
+        layer.querySelector('[data-confirm-no]').onclick = () => finish(false);
+        layer.querySelector('[data-confirm-yes]').onclick = () => finish(true);
+      } });
+  });
+}
+window.FCModal = { open: openModal, close: closeModal, replace: replaceModal, confirm: confirmModal,
+  result: openResult, stack: () => modalStack.map(m => ({ id: m.id, kind: m.kind, title: m.title, dismissible: m.dismissible })),
+  top: () => { const t = modalTop(); return t ? { id: t.id, kind: t.kind, title: t.title } : null; } };
 
 // ---------- 演出：每种场景形状/轨迹/意象不同（不只换色），可跳过不跳结算 ----------
 // scene → {sound, glyphClass, particle 形状类, 轨迹类, 粒子数基数}
@@ -952,6 +1097,8 @@ function render() {
   if (S.char.stage === 'childhood') return renderChildhood(app);
   if (S.char.stage === 'dead') return renderDead(app);
   renderMain(app);
+  maybeOpenPendingEvent();
+  modalSync();
 }
 function renderAuth(app) {
   app.innerHTML = `<div class="auth">${imgHtml('title_main', '凡尘问道标题主视觉', 'hero')}
@@ -1003,19 +1150,26 @@ function renderChildhood(app) {
   const c = S.char, o = S.origins?.origins.find(x => x.id === c.origin);
   const scene = o?.childhood[c.childhoodStep];
   if (!scene) { refresh(); return; }
+  // 主世界背景常驻（路线场景），童年CG走统一剧情弹窗（不可误关，必须作出选择）
   app.innerHTML = `<div class="card" style="max-width:760px;margin:4vh auto">
     ${imgHtml(o.visual_id, c.originName + '路线图', 'scene-img')}
-    ${S.childhoodResult ? `<div class="result-box"><p class="scene-text" style="font-size:15px">${esc(S.childhoodResult.outcome.text)}</p>
-      <p class="muted">${esc(S.childhoodResult.close.text)}</p></div>` : ''}
-    <h2>${esc(c.name)} · ${esc(c.originName)} · 童年${esc(scene.title)}（${c.childhoodStep + 1}/3）</h2>
-    <p class="scene-text">${esc(scene.text)}</p>
-    ${scene.options.map((op, i) => `<button class="btn choice" data-i="${i}">${esc(op.text)}</button>`).join('')}
-    <p class="muted">选择没有好坏，只有不同人生。${c.startAge}岁后正式踏入南境。</p>
+    <h2>${esc(c.name)} · ${esc(c.originName)}</h2>
+    <p class="muted">童年${esc(scene.title)}（${c.childhoodStep + 1}/3）· ${c.startAge}岁后正式踏入南境。剧情在弹窗中展开。</p>
     ${c.childhoodHistory.length ? `<h3>已历</h3><div class="log">${c.childhoodHistory.map(h => `${esc(h.scene)}：${esc(h.choice)}`).join('<br>')}</div>` : ''}
   </div>`;
-  app.querySelectorAll('[data-i]').forEach(b => b.onclick = async () => {
-    const r = await act(() => api('POST', '/childhood', { characterId: cid(), option: +b.dataset.i })).catch(() => null);
-    if (r) { S.childhoodResult = r; render(); } });
+  openModal({ id: 'childhood', kind: 'story', title: `${c.originName} · 童年${scene.title}（${c.childhoodStep + 1}/3）`, dismissible: false,
+    body: el => {
+      el.innerHTML = `${imgHtml(o.visual_id, c.originName + '路线图', 'scene-img')}
+      ${S.childhoodResult ? `<div class="result-box"><p class="scene-text" style="font-size:15px">${esc(S.childhoodResult.outcome.text)}</p>
+        <p class="muted">${esc(S.childhoodResult.close.text)}</p></div>` : ''}
+      <p class="scene-text">${esc(scene.text)}</p>
+      ${scene.options.map((op, i) => `<button class="btn choice" data-i="${i}">${esc(op.text)}</button>`).join('')}
+      <p class="muted">选择没有好坏/推荐标签，只有不同人生；具体后果事前未知，选择后明示。</p>`;
+      el.querySelectorAll('[data-i]').forEach(b => b.onclick = async () => {
+        const r = await act(() => api('POST', '/childhood', { characterId: cid(), option: +b.dataset.i })).catch(() => null);
+        if (r) { S.childhoodResult = r; if (S.char.stage === 'formal') closeModal('childhood'); render(); } });
+    } });
+  modalSync();
 }
 function renderDead(app) {
   const c = S.char;
@@ -1032,14 +1186,116 @@ function renderDead(app) {
 async function logout() {
   try { await api('POST', '/logout', {}); } catch {}
   S.token = ''; S.char = null; S.charId = ''; S.world = null;
-  localStorage.removeItem('fc_token'); localStorage.removeItem('fc_char'); render();
+  localStorage.removeItem('fc_token'); localStorage.removeItem('fc_char'); modalStack = []; S.view = null; render();
 }
 
-const TABS = [['world','世界'],['act','行动'],['market','背包·集市'],['auction','拍卖行'],['quest','委托板'],['battle','战斗'],['sect','宗门'],['prod','生产'],['equip','装备·法宝'],['tech','功法'],['people','势力·人物'],['save','存档']];
+const TABS = [['world','世界·地图'],['act','行动'],['market','背包·集市'],['auction','拍卖行'],['quest','委托板'],['battle','战斗'],['sect','宗门'],['prod','生产'],['equip','装备·法宝'],['tech','功法'],['people','势力·人物'],['save','存档']];
+const TAB_GLYPH = { world:'图', act:'行', market:'市', auction:'拍', quest:'托', battle:'战', sect:'霞', prod:'炉', equip:'镜', tech:'诀', people:'人', save:'档', cultivate:'修' };
+const TAB_FNS = () => ({ world: tabWorld, act: tabAct, market: tabMarket, auction: tabAuction, quest: tabQuest, battle: tabBattle, sect: tabSect,
+  prod: tabProd, equip: tabEquip, tech: tabTech, people: tabPeople, save: tabSave });
+// 功能入口 → 专属弹窗（战斗/地图为独立界面）；内容复用现有 tab 渲染逻辑
+function openPanel(id) {
+  if (id === 'battle' || id === 'world') { S.tab = id; S.view = id; render(); return; }
+  S.tab = id;
+  const name = (TABS.find(([t]) => t === id) || [id, id])[1];
+  openModal({ id: 'panel-' + id, kind: 'panel', title: name, body: el => TAB_FNS()[id](el) });
+}
+// 修炼专属弹窗：时长选择+耗材+已知后果（耗时/效率/耗材价），收益范围未知如实写由服务端结算
+function openCultivate() {
+  const c = S.char;
+  openModal({ id: 'cultivate', kind: 'action', title: '修 炼', body: el => {
+    el.innerHTML = `${imgHtml(PLACE_VISUAL[c.location], c.location + '场景', 'scene-img')}
+    <p class="muted">当前 ${esc(c.realmInfo.realm)}${c.realmInfo.substage ? ' · ' + esc(c.realmInfo.substage) : ''} · 修为 ${c.cultivation} · 功法效率 +${c.techniqueEfficiency}%（已计入）</p>
+    <div class="form-row"><label>修炼耗材 <select id="cultBoostModal">
+      <option value="">不用耗材</option>
+      <option value="copper">铜钱耗材 · 效率+25%（一日20文，按tick折算）</option>
+      <option value="stone">灵石耗材 · 效率+50%（一日1颗，按tick折算）</option></select></label></div>
+    <p class="muted">现有铜钱 ${c.copper} 文 · 灵石 ${c.spiritStones} 颗。行动推进共享世界时间（1 tick≈15分钟），离线不耗寿元；
+    具体修为收益由灵根纯度/悟性/效率在服务端结算，事前不预估数值。</p>
+    <div class="grid grid3">
+      ${[[4,'修炼 · 4tick（约1时辰）'],[24,'闭关 · 24tick（约6时辰）'],[96,'闭关 · 一日（96tick）']].map(([t, label]) =>
+        `<button class="btn choice" data-cult-ticks="${t}">${label}</button>`).join('')}
+    </div>`;
+    el.querySelectorAll('[data-cult-ticks]').forEach(b => b.onclick = async () => {
+      const ticks = +b.dataset.cultTicks;
+      const boost = el.querySelector('#cultBoostModal')?.value || undefined;
+      const r = await act(() => api('POST', '/action', { characterId: cid(), action: 'cultivate', ticks, ...(boost ? { boost } : {}) }),
+        ['修', ticks >= 96 ? '一日闭关' : '引气入体', '', null, 'cultivate']).catch(() => null);
+      if (r) openResult('修炼完成', `<p>闭关 ${ticks} tick，修为 <b class="jade">+${r.gained ?? '—'}</b>（现 ${S.char.cultivation}）。
+        ${r.boost ? `耗材${r.boost.boost === 'stone' ? '灵石' : '铜钱'}${r.boost.cost}，效率+${r.boost.efficiencyBonusPct}%。` : '未用耗材。'}</p>
+        <p class="muted">${esc(S.char.realmInfo.realm)}${S.char.realmInfo.substage ? ' · ' + esc(S.char.realmInfo.substage) : ''} · 南境第 ${S.world.day} 日</p>`);
+    });
+  } });
+}
+// 待选地点事件 → 事件弹窗（不可误关，必须作出选择；选项无好坏/推荐标签，后果未知如实写）
+// 待选地点事件 → 事件弹窗（不可误关，必须作出选择；选项无好坏/推荐标签，后果未知如实写）
+function maybeOpenPendingEvent() {
+  const c = S.char;
+  if (!c || c.stage !== 'formal' || !c.pendingEvent) return;
+  if (modalStack.some(m => m.id === 'event')) return;
+  const ev = c.pendingEvent;
+  openModal({ id: 'event', kind: 'event', title: '《' + ev.title + '》', dismissible: false, body: el => {
+    el.innerHTML = `${imgHtml(ev.visual_id || PLACE_VISUAL[c.location], c.location + '场景', 'scene-img')}
+      <p class="scene-text">${esc(ev.text)}</p>
+      ${ev.options.map((o, i) => `<button class="btn choice" data-ev="${i}">${esc(o.text)}</button>`).join('')}
+      <p class="muted">选择无好坏/推荐标签；具体后果事前未知，作出选择后由世界结算并明示。</p>`;
+    el.querySelectorAll('[data-ev]').forEach(b => b.onclick = async () => {
+      const r = await act(() => api('POST', '/location-event', { characterId: cid(), op: 'choose', option: +b.dataset.ev })).catch(() => null);
+      if (r) { S.eventResult = r;
+        replaceModal({ id: 'result', kind: 'result', title: '事件结果', dismissible: true,
+          body: `<p class="scene-text" style="font-size:15px">${esc(r.outcome?.text || '')}</p>
+            <p>${esc(r.aftermath?.text || '')}</p><p class="muted">${esc(r.reaction?.text || '')}</p>
+            <p class="jade">后果：${esc(r.consequence || '')}</p>
+            <p class="muted">回响：${esc(r.echo?.text || '')}</p>`,
+          footer: '<button class="btn primary" data-result-next type="button">知道了</button>',
+          bind: layer => { layer.querySelector('[data-result-next]').onclick = () => closeModal('result'); } });
+      }
+    });
+  } });
+}
+// NPC 对话弹窗：立绘+话题+对话结果（话题条件未满足明示原因）
+function openDialogue(npcName) {
+  S.talkNpc = npcName;
+  openModal({ id: 'dialogue', kind: 'dialogue', title: '与' + npcName + '交谈', body: el => {
+    const c = S.char, w = S.world;
+    const npc = w.npcs.find(n => n.name === npcName);
+    if (!npc) { el.innerHTML = '<p class="muted">对方不在南境记录中。</p>'; return; }
+    const entry = contentEntry('dialogueTopics',
+      `${cid()}:${w.tick}:${npc.name}:${JSON.stringify(c.relationships[npc.person_id || npc.name] || {})}:${c.causality.length}:${c.unlockedRealm}`,
+      () => api('POST', '/dialogue', { characterId: cid(), npc: npc.person_id || npc.name, op: 'topics' }));
+    const topics = entry.data?.topics || (entry.error ? DIALOGUE_TOPICS_FALLBACK : []);
+    const d = S.dialogue && S.dialogue.npc.name === npcName ? S.dialogue : null;
+    el.innerHTML = `<div class="dialogue-head">${imgHtml(npc.visual_id || NPC_VISUAL[npc.name], npc.name + '立绘', 'npc-img dialogue-img')}
+      <div><b>${esc(npc.name)}</b> <span class="muted">${esc(npc.role)} · ${esc(npc.activity)} · ${esc(npc.realm || '')}</span>
+      <div class="muted">${esc(npc.agenda || '')}</div>
+      <div class="muted">目标：${esc(npc.goal)}（${npc.goalProgress ?? 0}%）${entry.data?.relationshipStage ? ` · 关系阶段「${esc(entry.data.relationshipStage)}」` : ''}</div></div></div>
+      ${contentBox(entry, '对话话题', 'dialogueTopics')}
+      ${npc.activity === '安睡' ? '<p class="danger">对方正在安睡，不便打扰（话题暂不可谈）。</p>' : ''}
+      <div class="row topic-row">${topics.map(t =>
+        `<button class="btn small ${t.available ? '' : 'ghost topic-locked'}" data-talk="${esc(npc.name)}" data-topic="${t.id}"
+          ${t.available && npc.activity !== '安睡' ? '' : 'disabled'} title="${esc(t.reason || t.condition?.text || '')}">${esc(t.title)}${t.available ? '' : '（未满足）'}</button>`).join('')}</div>
+      ${topics.some(t => !t.available) ? `<div class="log">${topics.filter(t => !t.available).map(t =>
+        `「${esc(t.title)}」暂不可用：${esc(t.reason || t.condition?.text || '条件未满足')}`).join('<br>')}</div>` : ''}
+      <p class="muted">首次深谈结算关系与声望，重复话题不重复结算；无共同记忆不编造。</p>
+      ${d ? `<div class="result-box"><p class="scene-text" style="font-size:15px">${esc(d.line)}${d.memoryLine ? '<br>' + esc(d.memoryLine) : ''}</p>
+        ${d.memoryEcho ? `<p class="jade">记忆回响（共 ${d.memoryEcho.count} 段）：${esc(d.memoryEcho.echoText?.text || '')}<br>
+          <span class="muted">最近一段：${esc(d.memoryEcho.latest)}</span></p>` : '<p class="muted">尚无共同记忆回响。</p>'}
+        <p class="muted">${esc(d.note || '')}</p></div>` : ''}`;
+    bindRetry(el);
+    el.querySelectorAll('[data-talk]').forEach(b => b.onclick = async () => {
+      const r = await act(() => api('POST', '/dialogue', { characterId: cid(), npc: npc.person_id || b.dataset.talk, topic: b.dataset.topic })).catch(e => {
+        if (e.data?.topics) { S.content.dialogueTopics = { key: entry?.key, loading: false, error: null,
+          data: { topics: e.data.topics, relationshipStage: e.data.relationshipStage, relationship: e.data.relationship, npc: e.data.npc } }; render(); }
+        return null; });
+      if (r) { S.dialogue = r; S.talkNpc = b.dataset.talk;
+        clearContent('dialogueTopics', 'npcList', 'npcDetail'); render(); } });
+  } });
+}
 function renderMain(app) {
   const c = S.char, w = S.world;
   const ri = c.realmInfo, next = ri.nextGate;
   const pct = next ? Math.min(100, Math.round(c.cultivation / next * 100)) : 100;
+  const inView = S.view === 'battle' || S.view === 'world';
   app.innerHTML = `<div class="layout">
    <aside><div class="card">
      ${imgHtml(c.location_visual_id || PLACE_VISUAL[c.location], c.location + '场景', 'scene-img')}
@@ -1065,20 +1321,44 @@ function renderMain(app) {
    <div class="card"><h2>南境大事</h2><div class="log">${w.events.slice(-12).reverse().map(e => `<b>[${e.tick}]</b> ${esc(e.text)}`).join('<br>')}</div></div>
    </aside>
    <section>
-     ${S.childhoodResult && c.stage === 'formal' ? `<div class="card result-box"><p class="scene-text" style="font-size:15px">${esc(S.childhoodResult.outcome.text)}</p>
-       <p class="muted">${esc(S.childhoodResult.close.text)}</p>
-       <button class="btn small ghost" id="dismissChild">收起</button></div>` : ''}
-     <div class="tabs">${TABS.map(([id, name]) => `<button class="tab ${S.tab === id ? 'on' : ''}" data-tab="${id}">${name}</button>`).join('')}</div>
-     <div id="tabBody"></div>
+     <div class="card world-status">
+       <div class="row" style="justify-content:space-between">
+         <b>${esc(c.location)} · 南境第${w.day}日（tick ${w.tick}）</b>
+         <span class="muted">同地玩家 ${playersHere().length} · 南境玩家 ${w.players.length}</span>
+       </div>
+       ${w.ambient.length ? `<div style="margin-top:6px">${w.ambient.map(e => `<span class="tag gold">${esc(e.place)}「${esc(e.name)}」${esc(e.effect)}</span>`).join('')}</div>` : '<p class="muted" style="margin:6px 0 0">此刻南境平静</p>'}
+       ${c.pendingEvent ? '<p class="danger" style="margin:8px 0 0">有待处理的事件《' + esc(c.pendingEvent.title) + '》，请在事件弹窗中作出选择。</p>' : ''}
+     </div>
+     ${inView ? `<div class="row" style="margin-bottom:12px"><button class="btn" id="backMain">‹ 返回主世界</button>
+       <span class="muted">${S.view === 'battle' ? '战斗独立界面' : '地图·世界动态独立界面'}</span></div><div id="tabBody"></div>`
+     : `<div class="entry-grid" role="navigation" aria-label="功能入口">
+         <button class="entry-card" data-open="cultivate"><span class="entry-glyph">${TAB_GLYPH.cultivate}</span><span>修炼</span><small>时长·耗材</small></button>
+         ${TABS.map(([id, name]) => `<button class="entry-card" data-tab="${id}"><span class="entry-glyph">${TAB_GLYPH[id] || '·'}</span><span>${name}</span><small>${id === 'battle' || id === 'world' ? '独立界面' : '弹窗'}</small></button>`).join('')}
+       </div>
+       <p class="muted">主世界常驻于此；剧情、对话、事件与各项操作以弹窗承载，战斗与地图为独立界面。</p>`}
    </section></div>`;
-  app.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { S.tab = b.dataset.tab; render(); });
-  const dc = $('#dismissChild'); if (dc) dc.onclick = () => { S.childhoodResult = null; render(); };
+  app.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => openPanel(b.dataset.tab));
+  app.querySelector('[data-open="cultivate"]')?.addEventListener('click', openCultivate);
+  const back = $('#backMain'); if (back) back.onclick = () => { S.view = null; render(); };
   $('#refreshBtn').onclick = () => refresh(true, { systems: true });
   $('#logoutBtn').onclick = logout;
-  $('#dieBtn').onclick = async () => { if (confirm('确认了结此世？修为财富关系不带入来世，只留一线机缘。'))
-    act(() => api('POST', '/die', { characterId: cid(), confirm: true }), ['终', '此世终结', '', null, 'defeat']); };
-  ({ world: tabWorld, act: tabAct, market: tabMarket, auction: tabAuction, quest: tabQuest, battle: tabBattle, sect: tabSect,
-     prod: tabProd, equip: tabEquip, tech: tabTech, people: tabPeople, save: tabSave })[S.tab]($('#tabBody'));
+  $('#dieBtn').onclick = async () => {
+    const ok = await confirmModal({ title: '了结此世', danger: true, confirmText: '确认了结',
+      body: '<p>确认了结此世？</p><p class="muted">后果：修为、财富、关系、装备皆不带入来世，只留一线机缘。此操作不可逆。</p>' });
+    if (ok) { modalStack = []; act(() => api('POST', '/die', { characterId: cid(), confirm: true }), ['终', '此世终结', '', null, 'defeat']); }
+  };
+  if (inView) TAB_FNS()[S.view]($('#tabBody'));
+  if (S.childhoodResult && c.stage === 'formal' && !S._childhoodShown) {
+    S._childhoodShown = true;
+    const r = S.childhoodResult;
+    openModal({ id: 'story', kind: 'story', title: '踏入南境', dismissible: true,
+      body: `${imgHtml(c.location_visual_id || PLACE_VISUAL[c.location], c.location + '场景', 'scene-img')}
+        <p class="scene-text" style="font-size:15px">${esc(r.outcome.text)}</p>
+        <p class="muted">${esc(r.close.text)}</p>
+        <p>${esc(c.name)}，${c.age}岁，正式踏入南境。往后剧情、对话与事件，皆在此主世界之上以弹窗展开。</p>`,
+      footer: '<button class="btn primary" data-result-next type="button">进入南境</button>',
+      bind: layer => { layer.querySelector('[data-result-next]').onclick = () => { S.childhoodResult = null; closeModal('story'); }; } });
+  }
 }
 function playersHere() { return S.world.players.filter(p => p.location === S.char.location); }
 // 商队横幅（GET /world.caravan / POST /market prices 共用）：在场/已离场+下站推算（地点序取 systems.places）
@@ -1167,14 +1447,8 @@ function tabAct(el) {
     <p class="muted">行动推进共享世界时间（1 tick≈15分钟）；离线不耗寿元。功法效率 +${c.techniqueEfficiency}% 已计入修炼。</p>
     ${exploreProgressHtml(S.exploreResult || c.exploreProgress || c.explorationView, c.location)}
     ${milestoneHtml(S.exploreResult)}
-    ${S.eventResult ? `<div class="result-box"><p class="scene-text" style="font-size:15px">${esc(S.eventResult.outcome?.text || '')}</p>
-      <p>${esc(S.eventResult.aftermath?.text || '')}</p><p class="muted">${esc(S.eventResult.reaction?.text || '')}</p>
-      <p class="jade">后果：${esc(S.eventResult.consequence)}</p>
-      <p class="muted">回响：${esc(S.eventResult.echo?.text || '')}</p></div>` : ''}
-    ${c.pendingEvent ? `<h3>《${esc(c.pendingEvent.title)}》</h3>${imgHtml(c.pendingEvent.visual_id || PLACE_VISUAL[c.location], c.location + '场景', 'scene-img')}
-      <p class="scene-text">${esc(c.pendingEvent.text)}</p>
-      ${c.pendingEvent.options.map((o, i) => `<button class="btn choice" data-ev="${i}">${esc(o.text)}</button>`).join('')}
-      <p class="muted">选择无好坏标签，后果不预先展示。</p>` : ''}
+    ${c.pendingEvent ? `<div class="risk-box"><p>事件《${esc(c.pendingEvent.title)}》待处理，请在事件弹窗中作出选择（无好坏/推荐标签，后果事前未知）。</p>
+      <button class="btn primary" id="reopenEvent">打开事件弹窗</button></div>` : ''}
     ${c.unlockedRealm === 1 ? (() => { const gate = c.realmInfo.nextGate;
       const needCult = gate - Math.max(50, Math.round(gate * 0.02)); // 与服务端 needCult 公式一致，不写死数值
       return `<h3>突破聚元</h3>
@@ -1201,25 +1475,44 @@ function tabAct(el) {
     const boost = action === 'cultivate' ? (el.querySelector('#cultBoost')?.value || undefined) : undefined;
     const r = await act(() => api('POST', '/action', { characterId: cid(), action, ticks, ...(boost ? { boost } : {}) }),
       glyph ? [glyph, text, '', null, scene] : null).catch(() => null);
-    if (action === 'explore' && r) { S.exploreResult = r; notifyMilestones(r); render(); }
-    if (r?.found) toast(`探索得 ${r.found.item}×${r.found.qty}${r.learnedRecipe ? '，习得' + r.learnedRecipe : ''}`);
-    if (r?.gained != null) toast(`修为 +${r.gained}${r.boost ? `（耗材${r.boost.boost === 'stone' ? '灵石' : '铜钱'}${r.boost.cost}，效率+${r.boost.efficiencyBonusPct}%）` : ''}`);
+    if (!r) return;
+    if (action === 'explore') { S.exploreResult = r; notifyMilestones(r); render();
+      const ex = r.explore || {};
+      openResult('探索 · ' + c.location, `
+        ${r.found ? `<p>探索得 <b class="jade">${esc(r.found.item)}×${r.found.qty}</b>${r.learnedRecipe ? '，习得' + esc(r.learnedRecipe) : ''}。</p>` : '<p>此行无所获。</p>'}
+        ${ex.event?.title ? `<p>见闻《${esc(ex.event.title)}》${ex.event.text ? '：' + esc(ex.event.text) : ''}</p>` : ''}
+        ${ex.rare?.got ? `<p class="jade">稀有发现：${esc(ex.rare.item)}×${ex.rare.qty}${ex.rare.copper ? ' + 铜钱' + ex.rare.copper + '文' : ''}！</p>` : ''}
+        ${milestoneHtml(r)}${exploreProgressHtml(r, c.location)}
+        <p class="muted">南境第 ${S.world.day} 日 · tick ${S.world.tick}</p>`);
+    } else if (action === 'cultivate') {
+      openResult('修炼完成', `<p>修为 <b class="jade">+${r.gained ?? '—'}</b>（现 ${S.char.cultivation}）。
+        ${r.boost ? `耗材${r.boost.boost === 'stone' ? '灵石' : '铜钱'}${r.boost.cost}，效率+${r.boost.efficiencyBonusPct}%。` : ''}</p>`);
+    } else if (action === 'rest') {
+      openResult('休息', `<p>休息 ${ticks} tick，精神恢复。${S.char.personalTick < S.char.injuredUntil ? `重伤调息中，还需 ${S.char.injuredUntil - S.char.personalTick} tick。` : ''}</p>
+        <p class="muted">南境第 ${S.world.day} 日 · tick ${S.world.tick}</p>`);
+    }
   };
   el.querySelector('[data-a=cult4]').onclick = () => doAct('cultivate', 4, '修', '引气入体');
   el.querySelector('[data-a=cult24]').onclick = () => doAct('cultivate', 24, '修', '闭关吐纳');
   el.querySelector('[data-a=cult96]').onclick = () => doAct('cultivate', 96, '修', '一日闭关');
   el.querySelector('[data-a=explore]').onclick = () => doAct('explore', null, '探', '探索' + c.location);
   el.querySelector('[data-a=rest]').onclick = () => doAct('rest', 8);
-  el.querySelector('[data-a=event]').onclick = () => act(() => api('POST', '/location-event', { characterId: cid(), op: 'trigger' }));
-  el.querySelectorAll('[data-ev]').forEach(b => b.onclick = async () => {
-    const r = await act(() => api('POST', '/location-event', { characterId: cid(), op: 'choose', option: +b.dataset.ev })).catch(() => null);
-    if (r) { S.eventResult = r; render(); } });
+  el.querySelector('[data-a=event]').onclick = async () => {
+    const r = await act(() => api('POST', '/location-event', { characterId: cid(), op: 'trigger' })).catch(() => null);
+    if (r && !S.char.pendingEvent) openResult('地点事件', '<p>此刻并无事件发生。</p>');
+  };
+  el.querySelector('#reopenEvent')?.addEventListener('click', () => { closeModal('event'); maybeOpenPendingEvent(); modalSync(); });
   el.querySelectorAll('[data-travel]').forEach(b => b.onclick = async () => {
     const r = await act(() => api('POST', '/travel', { characterId: cid(), to: b.dataset.travel }),
       ['行', `前往${b.dataset.travel}`, '', null, 'travel']).catch(() => null);
-    if (r?.roadEvent) toast(r.roadEvent.text); });
+    if (r) openResult('抵达' + b.dataset.travel, `<p>已抵达 <b>${esc(S.char.location)}</b>。</p>
+      ${r.roadEvent ? `<p>${esc(r.roadEvent.text || '')}</p>` : '<p class="muted">途中无事。</p>'}
+      <p class="muted">南境第 ${S.world.day} 日 · tick ${S.world.tick}</p>`); });
   const bb = el.querySelector('#breakBtn');
   if (bb) bb.onclick = async () => { const spiritStones = Math.max(0, Math.min(3, Math.floor(+el.querySelector('#breakStones')?.value || 0)));
+    const ok = await confirmModal({ title: '突破聚元', confirmText: '确认突破',
+      body: `<p>后果信息：须修为接近 ${c.realmInfo.nextGate}（现 ${c.cultivation}）；成功率由灵根纯度与悟性定${spiritStones ? `，耗灵石 ${spiritStones} 颗（成功率+${spiritStones * 5}%，上限95%）` : '，不用灵石'}；失败修为回落并调息一日。具体成功率结算时明示。</p>` });
+    if (!ok) return;
     const r = await act(() => api('POST', '/breakthrough', { characterId: cid(), ...(spiritStones ? { spiritStones } : {}) })).catch(() => null);
     if (r) { S.breakResult = r; await fx(r.success ? '聚' : '散', r.success ? `突破聚元！（成功率${r.rate}% 掷${r.roll}）` : `突破失败（成功率${r.rate}% 掷${r.roll}），调息一日`, '', null, r.success ? 'breakthrough' : 'defeat'); render(); } };
   const tp = el.querySelector('#tribPreview');
@@ -1229,7 +1522,10 @@ function tabAct(el) {
   const ts = el.querySelector('#tribStart');
   if (ts) ts.onclick = async () => {
     const useArray = !!el.querySelector('#tribArray')?.checked;
-    if (risk.highRisk && !confirm(`高危渡劫确认：${risk.targetRealm}天劫共${risk.total}道，每道强度${risk.intensity.rawMin}–${risk.intensity.rawMax}，失败陨落概率${risk.fallRate}%（独立判定无保底），未陨落重伤回落、催动过法宝则法宝损毁。${useArray ? `布阵耗灵石${risk.arrayCost ?? 2}颗、全程减伤+${Math.round((risk.arrayBonus ?? 0.1) * 100)}%。` : ''}确认引动？`)) return;
+    if (risk.highRisk) { const ok = await confirmModal({ title: '高危渡劫确认', danger: true, confirmText: '确认引动',
+      body: `<p>${esc(risk.targetRealm)}天劫共${risk.total}道，每道强度${risk.intensity.rawMin}–${risk.intensity.rawMax}，失败陨落概率 <b class="danger">${risk.fallRate}%</b>（独立判定无保底），未陨落重伤回落、催动过法宝则法宝损毁。</p>
+      ${useArray ? `<p>布阵耗灵石${risk.arrayCost ?? 2}颗、全程减伤+${Math.round((risk.arrayBonus ?? 0.1) * 100)}%。</p>` : ''}<p class="muted">此操作不可逆，引动后须逐道应对。</p>` });
+      if (!ok) return; }
     const r = await act(() => api('POST', '/tribulation', { characterId: cid(), op: 'start', confirm: risk.highRisk ? true : undefined, ...(useArray ? { useArray: true } : {}) }),
       ['劫', `${risk.presentation?.omen || '劫云汇聚'}，天劫将至`, 'thunder', risk.presentation, 'thunder', 1.2]).catch(() => null);
     if (r) render(); };
@@ -1318,11 +1614,23 @@ function tabMarket(el) {
   </div>`;
   bindRetry(el);
   el.querySelectorAll('[data-buy]').forEach(b => b.onclick = async () => {
+    const m = prices[b.dataset.buy];
+    const ok = await confirmModal({ title: '集市买入确认', confirmText: '确认买入',
+      body: `<p>买入 <b>${esc(b.dataset.buy)}×1</b>，现价 <b class="gold">${m?.price ?? '—'}文</b>（基准 ${m?.basePrice ?? '—'}文，库存 ${m?.stock ?? '—'}，持有 ${b.dataset.buy === '灵石' ? c.spiritStones : (c.inventory[b.dataset.buy] || 0)}）。</p>
+      <p class="muted">你有铜钱 ${c.copper} 文；商队声望相熟以上买入有折扣（结算时明示）；买入推高需求、价格随之浮动。</p>` });
+    if (!ok) return;
     const r = await act(() => api('POST', '/action', { characterId: cid(), action: 'buy', item: b.dataset.buy, qty: 1, requestId: reqId() })).catch(() => null);
-    if (r) { clearContent('marketPrices'); S.marketResult = `买入 ${esc(b.dataset.buy)}×1，付 ${r.price} 文${r.discount ? `（商队声望折扣${r.discount}%）` : ''}。需求已被推高，价格随之浮动。`; render(); } });
+    if (r) { clearContent('marketPrices'); S.marketResult = `买入 ${esc(b.dataset.buy)}×1，付 ${r.price} 文${r.discount ? `（商队声望折扣${r.discount}%）` : ''}。需求已被推高，价格随之浮动。`; render();
+      openResult('买入完成', `<p>${S.marketResult}</p><p class="muted">余铜钱 ${S.char.copper} 文。</p>`); } });
   el.querySelectorAll('[data-sell]').forEach(b => b.onclick = async () => {
+    const m = prices[b.dataset.sell];
+    const ok = await confirmModal({ title: '集市卖出确认', confirmText: '确认卖出',
+      body: `<p>卖出 <b>${esc(b.dataset.sell)}×1</b>，行情价 ${m?.price ?? '—'}文，卖出价为行情七成（约 ${m ? Math.floor(m.price * 0.7) : '—'}文，结算时明示）。</p>
+      <p class="muted">持有 ${b.dataset.sell === '灵石' ? c.spiritStones : (c.inventory[b.dataset.sell] || 0)}；卖出压低需求。</p>` });
+    if (!ok) return;
     const r = await act(() => api('POST', '/action', { characterId: cid(), action: 'sell', item: b.dataset.sell, qty: 1, requestId: reqId() })).catch(() => null);
-    if (r) { clearContent('marketPrices'); S.marketResult = `卖出 ${esc(b.dataset.sell)}×1，得 ${r.price} 文（行情七成）。`; render(); } });
+    if (r) { clearContent('marketPrices'); S.marketResult = `卖出 ${esc(b.dataset.sell)}×1，得 ${r.price} 文（行情七成）。`; render();
+      openResult('卖出完成', `<p>${S.marketResult}</p><p class="muted">余铜钱 ${S.char.copper} 文。</p>`); } });
   el.querySelectorAll('[data-pill]').forEach(b => b.onclick = async () => {
     const r = await act(() => api('POST', '/production', { characterId: cid(), op: 'usePill', recipe: b.dataset.pill }),
       ['丹', '服丹调息', '', null, 'alchemy']).catch(() => null);
@@ -1725,9 +2033,12 @@ function tabSect(el) {
   el.querySelector('#joinSect')?.addEventListener('click', () =>
     act(() => api('POST', '/sect', { characterId: cid(), op: 'join' }), ['霞', '通过考核，加入栖霞门', '', null, 'sect'])
       .then(() => { clearContent('sectStatus'); render(); }).catch(() => null));
-  el.querySelector('#exitSect')?.addEventListener('click', () => { if (confirm('退出宗门？贡献清零，声望-8。'))
+  el.querySelector('#exitSect')?.addEventListener('click', async () => {
+    const ok = await confirmModal({ title: '退出宗门', danger: true, confirmText: '确认退出',
+      body: `<p>后果：宗门贡献清零（现 ${c.sect.contribution}），栖霞门声望-8，职位与任务链进度失效。已习得功法保留。</p>` });
+    if (!ok) return;
     act(() => api('POST', '/sect', { characterId: cid(), op: 'exit' }))
-      .then(() => { clearContent('sectStatus'); render(); }).catch(() => null); });
+      .then(r => { clearContent('sectStatus'); render(); if (r) openResult('已退出宗门', '<p>贡献清零，声望-8。江湖再见。</p>'); }).catch(() => null); });
   el.querySelectorAll('[data-task]').forEach(b => b.onclick = () =>
     act(() => api('POST', '/sect', { characterId: cid(), op: 'task', taskId: b.dataset.task }))
       .then(() => { clearContent('sectStatus'); render(); }).catch(() => null));
@@ -1813,16 +2124,27 @@ function tabProd(el) {
       + (r.learnedRecipe ? ` 习得${esc(r.learnedRecipe)}。` : '');
       toast(`采集 ${r.node.item}×${r.qty}${r.rare?.got ? '，稀有伴生 ' + r.rare.item : ''}`, r.rare?.got ? 'success' : '');
       if (r.rare?.got) audio()?.play('levelup');
-      render(); } });
+      render();
+      openResult('采集完成', `<p>${S.prodResult}</p>`); } });
   el.querySelectorAll('[data-alchemy]').forEach(b => b.onclick = async () => {
+    const rec = sys.alchemy[b.dataset.alchemy];
+    const ok = await confirmModal({ title: '炼丹确认', confirmText: '开炉炼丹',
+      body: `<p>炼制《<b>${esc(b.dataset.alchemy)}</b>》→ ${esc(rec.pill)}；材料 ${Object.entries(rec.mats).map(([m, q]) => `${esc(m)}×${q}（有${c.inventory[m] || 0}）`).join('、')}。</p>
+      <p class="muted">基础成功率 ${rec.rate}%（研究/等级加成结算时明示，独立判定无保底）；失败损耗一半材料；品质凡/上/极独立判定。</p>` });
+    if (!ok) return;
     const r = await act(() => api('POST', '/production', { characterId: cid(), op: 'alchemy', recipe: b.dataset.alchemy, requestId: reqId() }),
       ['丹', '丹炉火起', '', null, 'alchemy']).catch(() => null);
     if (r) { S.prodResult = r.success
       ? `炼丹成功：<b>${esc(r.item)}</b> <span class="tag ${r.quality === '凡品' ? '' : 'gold'}">${esc(r.quality)}</span>（成功率${r.rate}% 掷${r.roll}，品质掷${r.qualityRoll}）。${esc(r.qualityEffect?.note || '')}${r.qualityEffect?.text?.text ? ' ' + esc(r.qualityEffect.text.text) : ''} 服用入口在背包。`
       : `炼丹失败（成功率${r.rate}% 掷${r.roll}），损耗一半材料：${Object.entries(r.lost || {}).map(([m, q]) => `${esc(m)}×${q}`).join('、')}。`;
       toast(r.success ? `炼丹成功：${r.item}` : '炼丹失败，损耗一半材料', r.success ? 'success' : '');
-      render(); } });
+      render(); openResult(r.success ? '炼丹成功' : '炼丹失败', `<p>${S.prodResult}</p>`); } });
   el.querySelectorAll('[data-craft]').forEach(b => b.onclick = async () => {
+    const rec = sys.crafts[b.dataset.craft];
+    const ok = await confirmModal({ title: '打造确认', confirmText: '确认打造',
+      body: `<p>打造《<b>${esc(b.dataset.craft)}</b>》→ ${esc(sys.equipment[rec.equipment].name)}；材料 ${Object.entries(rec.mats).map(([m, q]) => `${esc(m)}×${q}（有${c.inventory[m] || 0}）`).join('、')}。</p>
+      <p class="muted">成功率 ${rec.rate}%（独立判定无保底）；失败损耗一半材料；词条独立判定。</p>` });
+    if (!ok) return;
     const r = await act(() => api('POST', '/production', { characterId: cid(), op: 'craft', recipe: b.dataset.craft, requestId: reqId() }),
       ['器', '炉火锻打', '', null, 'craft']).catch(() => null);
     if (r) { const statName = { atk: '攻', def: '防', hp: '血', speed: '速', spirit: '灵' };
@@ -1833,12 +2155,18 @@ function tabProd(el) {
             : ` 词条未触发（${r.affixRoll?.rate}% 掷${r.affixRoll?.roll}，独立判定无保底）。`)
         : `打造失败（成功率${r.rate}% 掷${r.roll}），损耗一半材料：${Object.entries(r.lost || {}).map(([m, q]) => `${esc(m)}×${q}`).join('、')}。`;
       toast(r.success ? '打造成功' + (r.affixes?.length ? '，得词条' + r.affixes[0].name : '') : '打造失败，损耗一半', r.success ? 'success' : '');
-      render(); } });
+      render(); openResult(r.success ? '打造成功' : '打造失败', `<p>${S.prodResult}</p>`); } });
   el.querySelectorAll('[data-enhance]').forEach(b => b.onclick = async () => {
+    const eq = c.equipment[b.dataset.enhance];
+    const ok = await confirmModal({ title: '强化确认', confirmText: '确认强化',
+      body: `<p>强化 <b>${esc(sys.equipment[b.dataset.enhance].name)} +${eq.enhance} → +${eq.enhance + 1}</b>；耗铁矿×1+青石片×1（有铁矿 ${c.inventory['铁矿'] || 0}、青石片 ${c.inventory['青石片'] || 0}）。</p>
+      <p class="muted">成功率随强化等级结算时明示（独立判定无保底）；失败装备不损毁。</p>` });
+    if (!ok) return;
     const r = await act(() => api('POST', '/production', { characterId: cid(), op: 'enhance', equipmentId: b.dataset.enhance, requestId: reqId() })).catch(() => null);
     if (r) { S.prodResult = r.success ? `强化成功 +${r.enhance}（成功率${r.rate}% 掷${r.roll}）。`
       : `强化失败（成功率${r.rate}% 掷${r.roll}），装备无损。${esc(r.note || '')}`;
-      toast(r.success ? `强化成功 +${r.enhance}` : '强化失败，装备无损'); render(); } });
+      toast(r.success ? `强化成功 +${r.enhance}` : '强化失败，装备无损'); render();
+      openResult(r.success ? '强化成功' : '强化失败', `<p>${S.prodResult}</p>`); } });
   el.querySelectorAll('[data-research]').forEach(b => b.onclick = async () => {
     const recipe = b.dataset.research;
     const r = await act(() => api('POST', '/production', { characterId: cid(), op: 'research', recipe, requestId: reqId() }),
@@ -1875,8 +2203,14 @@ function tabEquip(el) {
       <button class="btn" data-art="advance">进阶（内丹+灵石×2）</button></div>`
   : `<p class="muted">${esc(def.origin)}。${esc(def.ability)}。</p><p>尚未持有——加入栖霞门以贡献100兑换。</p>`}
   </div>`;
-  el.querySelectorAll('[data-buyeq]').forEach(b => b.onclick = () =>
-    act(() => api('POST', '/equipment', { characterId: cid(), op: 'buy', equipmentId: b.dataset.buyeq, requestId: reqId() })));
+  el.querySelectorAll('[data-buyeq]').forEach(b => b.onclick = async () => {
+    const e = sys.equipment[b.dataset.buyeq];
+    const ok = await confirmModal({ title: '购买装备确认', confirmText: '确认购买',
+      body: `<p>购买 <b>${esc(e.name)}</b>（${slotName[e.slot]}），价 <b class="gold">${e.price}文</b>；你有铜钱 ${c.copper} 文。</p>
+      <p class="muted">购买后入装备栏，穿戴后属性生效；也可经宗门兑换、打造、掉落获得。</p>` });
+    if (!ok) return;
+    const r = await act(() => api('POST', '/equipment', { characterId: cid(), op: 'buy', equipmentId: b.dataset.buyeq, requestId: reqId() })).catch(() => null);
+    if (r) openResult('购买完成', `<p>已购得 ${esc(e.name)}，余铜钱 ${S.char.copper} 文。在装备弹窗中穿戴。</p>`); });
   el.querySelectorAll('[data-equip]').forEach(b => b.onclick = () =>
     act(() => api('POST', '/equipment', { characterId: cid(), op: 'equip', equipmentId: b.dataset.equip })));
   el.querySelectorAll('[data-unequip]').forEach(b => b.onclick = () =>
@@ -1892,9 +2226,15 @@ function tabTech(el) {
   ${Object.entries(S.systems.techniques).map(([id, t]) => `<tr><td>${esc(t.name)}</td><td>+${t.eff}%</td><td>${esc(t.skill)}</td><td class="muted">${esc(t.source)}</td>
     <td>${c.techniques.includes(id) ? '<span class="tag jade">已习得</span>' : `<button class="btn small" data-study="${id}">研习</button>`}</td></tr>`).join('')}
   </table></div>`;
-  el.querySelectorAll('[data-study]').forEach(b => b.onclick = () =>
-    act(() => api('POST', '/technique', { characterId: cid(), op: 'study', techniqueId: b.dataset.study }),
-      ['诀', '研习功法，气行周天', '', null, 'tech']));
+  el.querySelectorAll('[data-study]').forEach(b => b.onclick = async () => {
+    const t = S.systems.techniques[b.dataset.study];
+    const ok = await confirmModal({ title: '研习功法确认', confirmText: '确认研习',
+      body: `<p>研习《<b>${esc(t.name)}</b>》：修炼效率 +${t.eff}%，战斗技能「${esc(t.skill)}」，来源：${esc(t.source)}。</p>
+      <p class="muted">研习耗时与条件由服务端结算并明示；效率与已习得功法叠加（现合计 +${c.techniqueEfficiency}%）。</p>` });
+    if (!ok) return;
+    const r = await act(() => api('POST', '/technique', { characterId: cid(), op: 'study', techniqueId: b.dataset.study }),
+      ['诀', '研习功法，气行周天', '', null, 'tech']).catch(() => null);
+    if (r) openResult('功法研习', `<p>已习得《${esc(t.name)}》，修炼效率合计 +${S.char.techniqueEfficiency}%。</p>`); });
 }
 const DIALOGUE_TOPICS_FALLBACK = [['greeting','寒暄'],['goal','志向'],['news','见闻'],['work','营生'],['place','故土'],['past','往事'],
   ['people','牵挂'],['hardship','难处'],['hope','盼头'],['cultivation','修行'],['daily','日常'],['farewell','告别'],['memory','记忆']]
@@ -1920,12 +2260,12 @@ function tabPeople(el) {
   const talkNpc = here.find(n => n.name === S.talkNpc);
   // 对话话题可用性（25话题，条件未满足明示原因）+ NPC动向全量 + 选中NPC详情
   const topicsEntry = talkNpc ? contentEntry('dialogueTopics',
-    `${cid()}:${w.tick}:${talkNpc.name}:${JSON.stringify(c.relationships[talkNpc.name] || {})}:${c.causality.length}:${c.unlockedRealm}`,
-    () => api('POST', '/dialogue', { characterId: cid(), npc: talkNpc.name, op: 'topics' })) : null;
+    `${cid()}:${w.tick}:${talkNpc.name}:${JSON.stringify(c.relationships[talkNpc.person_id || talkNpc.name] || {})}:${c.causality.length}:${c.unlockedRealm}`,
+    () => api('POST', '/dialogue', { characterId: cid(), npc: talkNpc.person_id || talkNpc.name, op: 'topics' })) : null;
   const npcEntry = contentEntry('npcList', `${cid()}:${w.tick}`,
     () => api('POST', '/npc', { characterId: cid(), op: 'list' }));
   const detailEntry = S.npcDetailName ? contentEntry('npcDetail', `${cid()}:${w.tick}:${S.npcDetailName}`,
-    () => api('POST', '/npc', { characterId: cid(), op: 'detail', npc: S.npcDetailName })) : null;
+    () => api('POST', '/npc', { characterId: cid(), op: 'detail', npc: (w.npcs.find(n => n.name === S.npcDetailName)?.person_id || S.npcDetailName) })) : null;
   const topics = topicsEntry?.data?.topics || (topicsEntry?.error ? DIALOGUE_TOPICS_FALLBACK : []);
   const relStage = topicsEntry?.data?.relationshipStage;
   const npcs = npcEntry.data?.npcs || w.npcs;
@@ -1937,9 +2277,10 @@ function tabPeople(el) {
     ${Object.entries(c.reputationLevels).map(([f, r]) => `<tr><td>${esc(f)}</td><td>${r.score}</td><td>${esc(r.level)}</td>
       <td class="muted">折扣${r.discount}% · 报酬+${r.rewardPct}%</td></tr>`).join('')}</table></div>
     <h3>关系档案</h3><div class="grid grid3">
-    ${Object.entries(c.relationships).map(([n, r]) => `<div class="card npc-card" style="margin:0;padding:12px">
+    ${Object.entries(c.relationships).map(([pid, r]) => { const n = PERSON_NAME[pid] || pid;
+      return `<div class="card npc-card" style="margin:0;padding:12px">
       ${imgHtml(NPC_VISUAL[n], n + '立绘', 'npc-img')}<b>${esc(n)}</b>
-      <div class="muted">亲近${r.closeness} · 信任${r.trust} · 敬重${r.respect}</div></div>`).join('') || '<span class="muted">暂无</span>'}</div>
+      <div class="muted">亲近${r.closeness} · 信任${r.trust} · 敬重${r.respect}</div></div>`; }).join('') || '<span class="muted">暂无</span>'}</div>
     <h3>拜访同地人物（${esc(c.location)}）</h3>
     ${here.length ? `<div class="grid grid3">${here.map(n => `<button class="card origin npc-card ${S.talkNpc === n.name ? 'sel' : ''}"
       style="margin:0;padding:12px" data-npc="${esc(n.name)}">${imgHtml(n.visual_id || NPC_VISUAL[n.name], n.name + '立绘', 'npc-img')}
@@ -1986,7 +2327,7 @@ function tabPeople(el) {
       `[${r.tick}] ${esc(r.note)}`).join('<br>') || '暂无'}</div>
     <h3>因果链</h3><div class="log">${c.causality.slice(-10).reverse().map(x => `[${x.tick}] ${esc(x.cause)} → ${esc(x.choice)} → ${esc(x.consequence)}`).join('<br>') || '暂无'}</div></div>`;
   bindRetry(el);
-  el.querySelectorAll('[data-npc]').forEach(b => b.onclick = () => { S.talkNpc = b.dataset.npc; clearContent('dialogueTopics'); render(); });
+  el.querySelectorAll('[data-npc]').forEach(b => b.onclick = () => { S.talkNpc = b.dataset.npc; clearContent('dialogueTopics'); openDialogue(b.dataset.npc); });
   el.querySelectorAll('[data-npc-detail]').forEach(b => b.onclick = () => {
     S.npcDetailName = b.dataset.npcDetail; clearContent('npcDetail'); render(); });
   el.querySelectorAll('[data-talk]').forEach(b => b.onclick = async () => {
@@ -2014,8 +2355,12 @@ function tabSave(el) {
   el.querySelector('#doSave').onclick = async () => {
     await act(() => api('POST', '/save', { characterId: cid(), name: el.querySelector('#saveName').value.trim() || undefined })).catch(() => null);
     toast('已存档'); };
-  el.querySelectorAll('[data-restore]').forEach(b => b.onclick = () => { if (confirm('恢复此存档？当前状态会自动备份。'))
-    act(() => api('POST', '/restore', { characterId: cid(), saveId: b.dataset.restore })); });
+  el.querySelectorAll('[data-restore]').forEach(b => b.onclick = async () => {
+    const ok = await confirmModal({ title: '恢复存档', confirmText: '确认恢复',
+      body: '<p>后果：私人数据回滚到该存档时刻，公共世界时间不回滚；恢复前当前状态会自动备份。</p>' });
+    if (!ok) return;
+    const r = await act(() => api('POST', '/restore', { characterId: cid(), saveId: b.dataset.restore })).catch(() => null);
+    if (r) openResult('存档已恢复', '<p>私人数据已回滚，公共世界时间未回滚；恢复前状态已自动备份。</p>'); });
 }
 
 // ---------- 启动 ----------
