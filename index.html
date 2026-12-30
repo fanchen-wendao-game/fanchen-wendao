@@ -1537,7 +1537,7 @@ function tabBattle(el) {
   if (!S.gridBattle && c.battle && !S._battleFetching) { // 刷新/重进后恢复服务端网格状态
     S._battleFetching = true;
     api('POST', '/battle', { characterId: cid(), op: 'state' })
-      .then(r => { S.gridBattle = r.battle; S.battleDest = r.battle ? { x: r.battle.player.x, y: r.battle.player.y } : null; })
+      .then(r => { const hadDest = !!(S.gridBattle && S.battleDest); S.gridBattle = r.battle; if (!hadDest) S.battleDest = r.battle ? { x: r.battle.player.x, y: r.battle.player.y } : null; }) // 防状态恢复请求晚到覆盖玩家已选移动目标
       .catch(() => {})
       .finally(() => { S._battleFetching = false; if (S.tab === 'battle') render(); });
   }
