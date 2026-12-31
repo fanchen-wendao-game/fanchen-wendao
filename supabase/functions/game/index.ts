@@ -2282,7 +2282,7 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
       artifact: { obtained:false, state:'unowned', durability:50, maxDurability:50, level:1, broken:false },
       reputation: Object.fromEntries(FACTIONS.map(f => [f, { score: f === PLACE_FACTION[o.location] ? 5 : 0, ledger: f === PLACE_FACTION[o.location] ? [{ tick: db.world.tick, delta:5, reason:'出身地初始声望', balance:5 }] : [] }])),
       dialogueDone: {}, causality: [], pendingEvent: null, locationEventCount: 0,
-      opportunity: opportunity || null,
+      opportunity: opportunity ? { clue: String(opportunity), rareBonusAvailable: true, rareBonusPct: 2 } : null,
     };
   }
   function getOwned(ctx, characterId) {
@@ -3790,7 +3790,10 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
               text_id: null, title: '探索熟稔', text: `你对${place}已了如指掌，乡邻送来谢礼铜钱${EXPLORE.repeatMilestone.copper}文。` };
           }
           // 稀有发现：独立判定无保底，概率随该地点进度提升（后期仍有价值，不受当日衰减）
-          const rareRate = EXPLORE.rareBaseRate + Math.min(EXPLORE.rareMaxBonus, Math.floor(progressBefore / EXPLORE.rareProgressStep));
+          // 前世机缘只提供一次微弱的独立概率修正：首次探索消耗机会，不保证稀有发现，也不继承修为/装备。
+          const opportunityBonus = c.opportunity?.rareBonusAvailable ? Math.min(2, Math.max(0, Number(c.opportunity.rareBonusPct) || 0)) : 0;
+          const rareRate = Math.min(100, EXPLORE.rareBaseRate + Math.min(EXPLORE.rareMaxBonus, Math.floor(progressBefore / EXPLORE.rareProgressStep)) + opportunityBonus);
+          if (opportunityBonus > 0) c.opportunity.rareBonusAvailable = false;
           const rareRoll = roll100(), rareGot = rareRoll <= rareRate;
           const rareDef = EXPLORE.rareItems[place];
           let rareText = null;
@@ -3814,7 +3817,7 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
               nextMilestone: view.nextMilestone, milestone,
               rare: { rate: rareRate, roll: rareRoll, got: rareGot, item: rareDef.item, qty: rareDef.qty, copper: EXPLORE.rareCopper,
                 text_id: rareText?.text_id || null, title: rareText?.title || null, text: rareText?.text || null,
-                note: '稀有发现独立判定，无保底/无累计；概率=6%+每15进度+1%（上限+6%）' },
+                opportunityBonusPct: opportunityBonus, note: '稀有发现独立判定，无保底/无累计；概率=6%+每15进度+1%（上限+6%）；前世机缘仅首次探索额外+2个百分点，结算后消耗' },
               note: EXPLORE.note } };
         });
         save(); return send(ctx, 200, { ...result, character: pubChar(c), worldTick: db.world.tick });
