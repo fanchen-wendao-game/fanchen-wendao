@@ -166,12 +166,12 @@ export function turnToward(cur, target, maxStep){
 }
 // 第三人称摄像机：yaw/pitch/dist → 位置，防穿地（不低于地形+0.6）
 export function cameraPos(player, yaw, pitch, dist){
-  pitch = Math.max(-0.15, Math.min(1.15, pitch));
+  pitch = Math.max(0.08, Math.min(0.95, pitch)); // 防穿地/俯视异常
   dist = Math.max(3.5, Math.min(16, dist));
   const cx = player.x - Math.sin(yaw)*Math.cos(pitch)*dist;
   const cz = player.z + Math.cos(yaw)*Math.cos(pitch)*dist;
   let cy = player.y + 1.7 + Math.sin(pitch)*dist;
-  cy = Math.max(cy, heightAt(cx,cz)+0.7);
+  cy = Math.max(cy, heightAt(cx,cz)+1.6, player.y+1.2);
   return { x:cx, y:cy, z:cz, lookX:player.x, lookY:player.y+1.7, lookZ:player.z };
 }
 export function validPos(place_id, x, z){

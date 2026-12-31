@@ -473,7 +473,7 @@ addEventListener('keydown',e=>{keys[e.code]=true;if(e.code==='Space')e.preventDe
 addEventListener('keyup',e=>keys[e.code]=false);
 const joy={x:0,y:0,mag:0,active:false,id:null,ox:0,oy:0};
 const joyEl=document.getElementById('joy'),knob=document.getElementById('knob');
-const JOY_R=44;
+const JOY_R=38;
 function joyShow(x,y){ // 安全边距：摇杆不贴边不溢出
   const cx=Math.max(58,Math.min(innerWidth*0.5-8,x)),cy=Math.max(58,Math.min(innerHeight-58,y));
   joyEl.style.left=(cx-JOY_R-4)+'px';joyEl.style.top=(cy-JOY_R-4)+'px';joyEl.classList.add('show');}
@@ -507,7 +507,10 @@ function tryInteract(){
   if(dialogueOpen){closeDialogue();return;}
   const st=interactionState(player);
   if(!st.canInteract){ showToast(st.reason); return; }
-  const t=st.target, d=t.kind==='npc'?DIALOGUES[t.id]:t.dialogue;
+  const t=st.target;
+  if(t.kind==='npc' && storyState){ const task=storyState.tasks.find(v=>['active','ready','available'].includes(v.state)&&v.objective?.target?.person_id===t.id);
+    if(task){ pendingArrivalTask=task.task_id; confirmArrivalInteract(); return; } }
+  const d=t.kind==='npc'?DIALOGUES[t.id]:t.dialogue;
   dialogueOpen=true; talkingId=t.kind==='npc'?t.id:null;
   document.getElementById('dlgTitle').textContent=d.title;
   document.getElementById('dlgBody').innerHTML=d.lines.map(l=>`<p>「${l}」</p>`).join('')+`<p class="note">${d.note}</p>`;
@@ -549,7 +552,7 @@ async function loadStory() {
   if (!storyState) { // 游客本地状态（不存档，明示）
     storyState = { guest: true, tasks: storyMeta.tasks.map(t => ({ ...t, objective:t.objectives[0], state: t.task_id==='task_main_yaoshi_report'||t.task_id==='task_main_bridge_alt' ? 'locked' : 'available', progress: 0 })) };
   }
-  renderTasks();
+  renderTasks(); taskListEl.style.display='none'; document.getElementById('taskToggle').textContent='展开';
 }
 function renderTasks() {
   if (!storyState) return;
@@ -884,6 +887,8 @@ function loop(now){
   if (dialogueOpen) input = {forward:0,strafe:0,camYaw};
   else if (travel.state==='TRAVELING') {
     const st = travel.step(player, dt);
+    if(st.moving){ if(!window.__stuck||Math.hypot(player.x-window.__stuck.x,player.z-window.__stuck.z)>2) window.__stuck={x:player.x,z:player.z,t:now};
+      else if(now-window.__stuck.t>2500){ window.__stuck={x:player.x,z:player.z,t:now}; const tid=travel.task.task_id; travel.wp=Math.min(travel.wp+2,travel.path.length-1); showToast('路线受阻，已跳过卡点继续'); } }
     if (st.arrived) { input = {forward:0,strafe:0,camYaw}; onArriveCheck(); }
     else if (st.moving) {
       if (st.checkpointDue) onCheckpoint();
@@ -924,6 +929,7 @@ function loop(now){
   if(DEBUG&&(frameNo%15===0))hud.textContent=`石溪村 · ${player.x.toFixed(1)}, ${player.z.toFixed(1)} · ${player.running?'奔跑':player.moving?'行走':'站立'} · ${fps}fps`; // HUD降频，正式模式不写DOM
   if(now-lastSave>3000&&player.moving){lastSave=now;savePos();}
   frameNo++;
+  if(frameNo%30===0 && storyState && taskListEl.style.display!=='none') renderTasks();
   if(player.moving||travel.state==='TRAVELING'||frameNo%3===0)renderer.shadowMap.needsUpdate=true;
   renderer.render(scene,camera);
   frameMs=frameMs*0.9+(performance.now()-t0)*0.1;

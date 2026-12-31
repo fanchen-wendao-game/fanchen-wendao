@@ -17,7 +17,8 @@ export function blockedGrid(extraBlocked = []) {
     const { x, z } = toWorld(i, j);
     let b = 0;
     if (isWater(x, z) && Math.abs(x - SCENE.river.x) < SCENE.river.halfWidth - 0.6) b = 1; // 深水不可通行（桥面isWater=false）
-    if (!b) for (const c of cols) {
+    const onBridgeDeck = x>-45 && x<-23 && z>19.4 && z<24.6; // 桥面走廊不被护栏格挡
+    if (!b && !onBridgeDeck) for (const c of cols) {
       if (c.type === 'obb') {
         const cos = Math.cos(-c.rot), sin = Math.sin(-c.rot);
         const lx = (x - c.x) * cos - (z - c.z) * sin, lz = (x - c.x) * sin + (z - c.z) * cos;
@@ -43,7 +44,7 @@ function cellCost(x, z, nx, nz) {
   const road = roadFactor(nx, nz);
   let cost = dist * (1 - road * 0.45);           // 道路优先
   cost *= 1 + slope * 1.6;                        // 山路坡度代价
-  if (Math.abs(nx - SCENE.river.x) < 8 && nz > 14 && nz < 30) cost *= 0.8; // 石桥通行
+  if (Math.abs(nx - SCENE.river.x) < 11 && nz > 19 && nz < 25) cost *= 0.35; // 石桥走廊强优先
   return cost;
 }
 function nearestFree(g, i, j) {
