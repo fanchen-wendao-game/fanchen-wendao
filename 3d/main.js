@@ -833,45 +833,71 @@ const player={x:SCENE.spawn.x,z:SCENE.spawn.z,y:0,heading:SCENE.spawn.heading,sp
 player.y=heightAt(player.x,player.z);
 
 /* ---- 渡劫3D演出：轻量程序化雷云/雷环/闪电，不改变服务端结算 ---- */
-const tribFx = { active:false, time:0, flash:0, strike:0, intensity:1, group:new THREE.Group(), bolts:[], cloud:[], ring:null, glow:null };
+const tribFx = { active:false, time:0, flash:0, strike:0, intensity:1, group:new THREE.Group(), bolts:[], cloud:[], rings:[], glow:null, palette:0x78bce8, layers:3 };
+const TRIB_PALETTES = {
+  1:{sky:0x718b9c,fog:0x829eaa,cloud:0x354b56,bolt:0x9ceaff,ring:0x8de7f5},
+  2:{sky:0x65778b,fog:0x718398,cloud:0x263447,bolt:0xa9e5ff,ring:0x78bce8},
+  3:{sky:0x625d83,fog:0x77709a,cloud:0x302b50,bolt:0xb8a4ff,ring:0xa99aff},
+  4:{sky:0x554b70,fog:0x6c5e87,cloud:0x29233f,bolt:0xe0a8ff,ring:0xd19bff},
+  5:{sky:0x65434c,fog:0x80545c,cloud:0x3e2735,bolt:0xffc1a0,ring:0xffa47f},
+  6:{sky:0x394e69,fog:0x526d8c,cloud:0x1c304b,bolt:0x91c9ff,ring:0x7bb7ff},
+  7:{sky:0x665b39,fog:0x88764b,cloud:0x40361e,bolt:0xffdf8a,ring:0xffd36e},
+  8:{sky:0x493c68,fog:0x625185,cloud:0x29213f,bolt:0xd3b0ff,ring:0xb79aff},
+  9:{sky:0x3d4c62,fog:0x5d7188,cloud:0x202b3b,bolt:0xffffff,ring:0xd7edff}
+};
 function initTribulationVisuals() {
   if (tribFx.group.parent) return;
   scene.add(tribFx.group);
-  const cloudMat = new THREE.MeshStandardMaterial({color:0x263447,roughness:1,transparent:true,opacity:0.82,flatShading:true});
-  for(let i=0;i<9;i++){
-    const m=new THREE.Mesh(new THREE.IcosahedronGeometry(1,1),cloudMat.clone());
-    const a=i/9*Math.PI*2;
-    m.scale.set(2.2+(i%3)*0.45,0.55+(i%2)*0.18,1.35+(i%3)*0.25);
-    m.position.set(Math.cos(a)*3.2,7.2+Math.sin(i*2)*0.35,Math.sin(a)*3.2);
-    tribFx.group.add(m);tribFx.cloud.push(m);
-  }
-  tribFx.ring=new THREE.Mesh(new THREE.TorusGeometry(3.9,0.075,8,64),new THREE.MeshBasicMaterial({color:0x78bce8,transparent:true,opacity:0.72}));
-  tribFx.ring.rotation.x=Math.PI/2;tribFx.ring.position.y=0.12;tribFx.group.add(tribFx.ring);
-  tribFx.glow=new THREE.PointLight(0x80cfff,0,22,2);tribFx.glow.position.set(0,4,0);tribFx.group.add(tribFx.glow);
+  tribFx.glow=new THREE.PointLight(0x80cfff,0,28,2);tribFx.glow.position.set(0,4,0);tribFx.group.add(tribFx.glow);
   tribFx.group.visible=false;
 }
-function startTribulationVisual(intensityPct=100) {
-  initTribulationVisuals();tribFx.active=true;tribFx.time=0;tribFx.flash=0;tribFx.strike=0;
+function configureTribulationVisual(presentation={},target=2) {
+  initTribulationVisuals();
+  const palette=TRIB_PALETTES[Math.max(1,Math.min(9,Number(target)||2))]||TRIB_PALETTES[2];
+  tribFx.palette=palette;
+  const cloudLayers=Math.max(2,Math.min(8,Number(presentation.cloudLayers)||3));
+  const ringCount=Math.max(1,Math.min(7,Number(presentation.rings)||1));
+  while(tribFx.cloud.length<cloudLayers*3){
+    const m=new THREE.Mesh(new THREE.IcosahedronGeometry(1,1),new THREE.MeshStandardMaterial({color:palette.cloud,roughness:1,transparent:true,opacity:0.82,flatShading:true}));
+    tribFx.group.add(m);tribFx.cloud.push(m);
+  }
+  tribFx.cloud.forEach((m,i)=>{
+    const layer=Math.floor(i/3),slot=i%3,a=(slot/3)*Math.PI*2+layer*0.22;
+    m.visible=layer<cloudLayers;
+    m.scale.set(2.1+(slot%2)*0.55+layer*0.35,0.52+layer*0.1,1.25+layer*0.25);
+    m.position.set(Math.cos(a)*(3.0+layer*0.85),6.7+layer*0.95+Math.sin(i*1.7)*0.28,Math.sin(a)*(3.0+layer*0.85));
+    m.material.color.setHex(palette.cloud);
+  });
+  while(tribFx.rings.length<ringCount){
+    const idx=tribFx.rings.length;
+    const ring=new THREE.Mesh(new THREE.TorusGeometry(2.65+idx*0.92,0.055+idx*0.006,8,64),new THREE.MeshBasicMaterial({color:palette.ring,transparent:true,opacity:0.65-idx*0.035}));
+    ring.rotation.x=Math.PI/2;ring.position.y=0.1+idx*0.025;tribFx.group.add(ring);tribFx.rings.push(ring);
+  }
+  tribFx.rings.forEach((r,i)=>{r.visible=i<ringCount;r.material.color.setHex(palette.ring);});
+  tribFx.layers=cloudLayers;
+}
+function startTribulationVisual(intensityPct=100,presentation={},target=2) {
+  initTribulationVisuals();configureTribulationVisual(presentation,target);
+  tribFx.active=true;tribFx.time=0;tribFx.flash=0;tribFx.strike=0;
   tribFx.intensity=Math.max(0.75,Math.min(1.25,(Number(intensityPct)||100)/100));
-  tribFx.group.visible=true;
-  tribFx.group.position.set(player.x,player.y,player.z);
-  scene.background=new THREE.Color(0x65778b);
-  scene.fog.color.set(0x718398);scene.fog.near=36;scene.fog.far=125;
-  tribFx.glow.intensity=0.35;
+  tribFx.group.visible=true;tribFx.group.position.set(player.x,player.y,player.z);
+  scene.background=new THREE.Color(tribFx.palette.sky);
+  scene.fog.color.set(tribFx.palette.fog);scene.fog.near=36;scene.fog.far=125+tribFx.layers*7;
+  tribFx.glow.color.setHex(tribFx.palette.bolt);tribFx.glow.intensity=0.35;
 }
 function strikeTribulationVisual(critical=false) {
   initTribulationVisuals();
   tribFx.active=true;tribFx.group.visible=true;tribFx.strike=0.42;tribFx.flash=critical?1.9:1.25;
   tribFx.group.position.set(player.x,player.y,player.z);
-  for(const old of tribFx.bolts)tribFx.group.remove(old);
+  for(const old of tribFx.bolts){tribFx.group.remove(old);old.geometry.dispose();old.material.dispose();}
   tribFx.bolts=[];
   const pts=[];let x=(Math.random()-0.5)*1.8,z=(Math.random()-0.5)*1.8;
-  pts.push(new THREE.Vector3(x,10,z));
-  for(let i=0;i<6;i++){x+=(Math.random()-0.5)*1.35;z+=(Math.random()-0.5)*1.35;pts.push(new THREE.Vector3(x,9-i*1.45,z));}
-  const bolt=new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts),new THREE.LineBasicMaterial({color:critical?0xffffff:0xa9e5ff,transparent:true,opacity:1}));
+  pts.push(new THREE.Vector3(x,10+tribFx.layers*0.45,z));
+  for(let i=0;i<6+Math.floor(tribFx.layers/2);i++){x+=(Math.random()-0.5)*1.35;z+=(Math.random()-0.5)*1.35;pts.push(new THREE.Vector3(x,9+tribFx.layers*0.45-i*1.45,z));}
+  const bolt=new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts),new THREE.LineBasicMaterial({color:critical?0xffffff:tribFx.palette.bolt,transparent:true,opacity:1}));
   tribFx.group.add(bolt);tribFx.bolts.push(bolt);
   const branchPts=[pts[2],new THREE.Vector3(pts[2].x+1.5,pts[2].y-1.0,pts[2].z+0.8),new THREE.Vector3(pts[2].x+2.0,pts[2].y-2.3,pts[2].z+0.2)];
-  const branch=new THREE.Line(new THREE.BufferGeometry().setFromPoints(branchPts),new THREE.LineBasicMaterial({color:0x83cfff,transparent:true,opacity:0.9}));
+  const branch=new THREE.Line(new THREE.BufferGeometry().setFromPoints(branchPts),new THREE.LineBasicMaterial({color:tribFx.palette.ring,transparent:true,opacity:0.9}));
   tribFx.group.add(branch);tribFx.bolts.push(branch);
 }
 function endTribulationVisual() {
@@ -883,11 +909,11 @@ function updateTribulationVisual(dt,now) {
   if(!tribFx.active)return;
   tribFx.time+=dt;tribFx.group.position.set(player.x,player.y,player.z);
   tribFx.group.rotation.y=Math.sin(tribFx.time*0.18)*0.06;
-  for(let i=0;i<tribFx.cloud.length;i++){const m=tribFx.cloud[i];m.position.y=7.2+Math.sin(tribFx.time*0.7+i)*0.25;}
-  if(tribFx.ring){tribFx.ring.rotation.z=tribFx.time*0.28;tribFx.ring.material.opacity=0.42+Math.sin(tribFx.time*2)*0.12;}
+  for(let i=0;i<tribFx.cloud.length;i++){const m=tribFx.cloud[i];if(m.visible)m.position.y+=Math.sin(tribFx.time*0.7+i)*0.0008;}
+  for(let i=0;i<tribFx.rings.length;i++){const r=tribFx.rings[i];if(r.visible){r.rotation.z=tribFx.time*(i%2? -0.2:0.28);r.material.opacity=0.4+Math.sin(tribFx.time*2+i)*0.12;}}
   tribFx.flash=Math.max(0,tribFx.flash-dt*5.5);tribFx.strike=Math.max(0,tribFx.strike-dt);
   if(tribFx.glow)tribFx.glow.intensity=tribFx.flash*2.2;
-  for(const b of tribFx.bolts){b.material.opacity=Math.max(0,tribFx.strike*2.4);}
+  for(const b of tribFx.bolts)b.material.opacity=Math.max(0,tribFx.strike*2.4);
   if(!tribFx.strike){for(const b of tribFx.bolts){tribFx.group.remove(b);b.geometry.dispose();b.material.dispose();}tribFx.bolts=[];}
 }
 
@@ -1357,7 +1383,7 @@ async function openCultivationPanel() {
   const c = loaded.j?.character;
   if (!c) { showToast(loaded.j?.error || '角色修为资料读取失败'); return; }
   window.__fcCultivationCharacter = c;
-  if (c.tribulation) { startTribulationVisual(c.tribulation.intensityPct); renderTribulationRound(c.tribulation); return; }
+  if (c.tribulation) { startTribulationVisual(c.tribulation.intensityPct, c.tribulation.presentation, c.tribulation.target); renderTribulationRound(c.tribulation); return; }
   endTribulationVisual();
   const ri = c.realmInfo || {};
   const ageText = Number.isFinite(c.age) && Number.isFinite(c.lifespan)
@@ -1429,7 +1455,7 @@ async function openCultivationPanel() {
           return;
         }
         const tr = started.j.tribulation;
-        startTribulationVisual(started.j.intensityPct);
+        startTribulationVisual(started.j.intensityPct, started.j.presentation || tr.presentation, tr.target);
         showResult('天劫已引动', '目标：' + tr.targetRealm + '；共' + tr.total +
           '道；本次强度' + started.j.intensityPct + '%。请逐道选择应对。');
         renderTribulationRound(tr);
