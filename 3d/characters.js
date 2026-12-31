@@ -24,11 +24,11 @@ const mantleGeo=()=>{
 };
 
 export const SPECS={
- player:{height:1.42,skin:0xf3c9a2,hair:0x2b2119,robe:0x38618c,inner:0xf0e6d2,belt:0x7a5a38,pants:0x4a4238,shoe:0x3a2e24,hairStyle:'topknot',build:0.88,headR:0.205,blush:true},
- person_shen_yanshu:{height:1.78,skin:0xd9a678,hair:0x241c16,robe:0x4d5f3a,inner:0x8a7a5a,belt:0x4a3421,pants:0x3f3a30,shoe:0x2e2620,hairStyle:'half',build:1.18,headR:0.215,beard:'short',accessory:'bow'},
- person_a_he:{height:1.52,skin:0xf6cfae,hair:0x33231c,robe:0xd98a7a,inner:0xf6ead8,belt:0xa84a3a,pants:0x5e8a6a,shoe:0x7a4a3a,hairStyle:'double',build:0.86,headR:0.20,blush:true,accessory:'basket',skirt:true},
- person_lu_chi:{height:1.58,skin:0xeec39c,hair:0x1f1a16,robe:0x2f4a6e,inner:0xb8c4cc,belt:0x2e2620,pants:0x36404e,shoe:0x26221e,hairStyle:'ponytail',build:0.92,headR:0.20,accessory:'wrist'},
- person_yao_shi:{height:1.70,skin:0xe4b98e,hair:0xb8b4ac,robe:0x5e7268,inner:0xe8e2d0,belt:0x5a4a34,pants:0x4c5248,shoe:0x3a342a,hairStyle:'oldbun',build:0.94,headR:0.21,beard:'long',accessory:'staff',hunch:0.10},
+ player:{idleStyle:'calm',height:1.42,skin:0xf3c9a2,hair:0x2b2119,robe:0x38618c,inner:0xf0e6d2,belt:0x7a5a38,pants:0x4a4238,shoe:0x3a2e24,hairStyle:'topknot',build:0.88,headR:0.205,blush:true},
+ person_shen_yanshu:{idleStyle:'hunter',height:1.78,skin:0xd9a678,hair:0x241c16,robe:0x4d5f3a,inner:0x8a7a5a,belt:0x4a3421,pants:0x3f3a30,shoe:0x2e2620,hairStyle:'half',build:1.18,headR:0.215,beard:'short',accessory:'bow'},
+ person_a_he:{idleStyle:'gatherer',height:1.52,skin:0xf6cfae,hair:0x33231c,robe:0xd98a7a,inner:0xf6ead8,belt:0xa84a3a,pants:0x5e8a6a,shoe:0x7a4a3a,hairStyle:'double',build:0.86,headR:0.20,blush:true,accessory:'basket',skirt:true},
+ person_lu_chi:{idleStyle:'restless',height:1.58,skin:0xeec39c,hair:0x1f1a16,robe:0x2f4a6e,inner:0xb8c4cc,belt:0x2e2620,pants:0x36404e,shoe:0x26221e,hairStyle:'ponytail',build:0.92,headR:0.20,accessory:'wrist'},
+ person_yao_shi:{idleStyle:'scholar',height:1.70,skin:0xe4b98e,hair:0xb8b4ac,robe:0x5e7268,inner:0xe8e2d0,belt:0x5a4a34,pants:0x4c5248,shoe:0x3a342a,hairStyle:'oldbun',build:0.94,headR:0.21,beard:'long',accessory:'staff',hunch:0.10},
 };
 
 function buildHead(sp){
@@ -202,7 +202,8 @@ export function makeCharacter(id){
     const ferrule=cyl(0.033,0.033,0.07,brass,0.34*u*b,H*0.91,0.08*u,10);root.add(ferrule);
   }
   root.traverse(o=>{ if(o.isMesh) o.castShadow=true; });
-  return { group:root, joints, spec:sp, phase:Math.random()*6, talk:0 };
+  const seed=String(id).split('').reduce((a,ch)=>(a*31+ch.charCodeAt(0))>>>0,17);
+  return { group:root, joints, spec:sp, phase:(seed%6283)/1000, talk:0, idlePhase:((seed>>>3)%6283)/1000 };
 }
 
 // 动画：待机呼吸/转头、行走、奔跑、转向倾斜、交谈手势。speed=米/秒，turnRate=角速度
@@ -212,22 +213,32 @@ export function animateCharacter(c,speed,dt,t,opts={}){
   // 振幅平滑过渡（起步/停步/走跑切换不跳变）
   const targetAmp=moving?(run?0.95:0.62):0.035;
   c.amp=(c.amp===undefined?targetAmp:c.amp+(targetAmp-c.amp)*Math.min(1,dt*7));
-  const ph=c.phase, amp=c.amp, s=Math.sin(ph)*amp;
+  const ph=c.phase, amp=c.amp, s=Math.sin(ph)*amp, idle=(c.idlePhase||0)+t;
   const lerpRot=(o,v,k=14)=>{o.rotation.x+=(v-o.rotation.x)*Math.min(1,dt*k);};
+  const lerpAxis=(o,axis,v,k=8)=>{o.rotation[axis]+=(v-o.rotation[axis])*Math.min(1,dt*k);};
   lerpRot(j.hipL,s); lerpRot(j.hipR,-s);
   lerpRot(j.kneeL,moving?Math.max(0,-Math.sin(ph))*(run?1.25:0.8):0.03);
   lerpRot(j.kneeR,moving?Math.max(0,Math.sin(ph))*(run?1.25:0.8):0.03);
   const talk=opts.talking?1:0; c.talk+=(talk-c.talk)*Math.min(1,dt*6);
-  j.shoulderL.rotation.x=-s*0.85+c.talk*(0.55+Math.sin(t*3.1)*0.22);
-  j.shoulderR.rotation.x=s*0.85+c.talk*(0.35+Math.cos(t*2.6)*0.20);
-  j.shoulderL.rotation.z=0.10+c.talk*0.25; j.shoulderR.rotation.z=-0.10-c.talk*0.25;
-  j.elbowL.rotation.x=-0.25-(moving?Math.abs(s)*0.5:0)-c.talk*0.7;
-  j.elbowR.rotation.x=-0.25-(moving?Math.abs(s)*0.5:0)-c.talk*0.55;
-  j.hips.position.y=c.spec.height*0.52+(moving?Math.abs(Math.cos(ph))*(run?0.075:0.04):Math.sin(t*1.7)*0.008);
-  j.spine.rotation.x=(c.spec.hunch||0)+(run?0.16:moving?0.05:Math.sin(t*1.7)*0.015);
-  j.spine.rotation.y=moving?Math.sin(ph)*0.10:0;
-  j.hips.rotation.z=THREE.MathUtils.clamp(-(opts.turnRate||0)*0.10,-0.22,0.22); // 转向倾斜
+  const idleWeight=moving?0:1, style=c.spec.idleStyle||'calm';
+  const breathe=Math.sin(idle*1.35), sway=Math.sin(idle*0.72), glance=Math.sin(idle*0.43+1.1);
+  const idleArmL=style==='hunter'?-0.12:style==='gatherer'?0.12:style==='restless'?-0.20:style==='scholar'?0.16:0;
+  const idleArmR=style==='hunter'?0.08:style==='gatherer'?-0.10:style==='restless'?0.18:style==='scholar'?0.10:0;
+  const idleLean=style==='hunter'?0.012:style==='gatherer'?0.018:style==='restless'?0.035:style==='scholar'?0.008:0.012;
+  j.shoulderL.rotation.x=-s*0.85+c.talk*(0.55+Math.sin(t*3.1)*0.22)+idleArmL*idleWeight;
+  j.shoulderR.rotation.x=s*0.85+c.talk*(0.35+Math.cos(t*2.6)*0.20)+idleArmR*idleWeight;
+  j.shoulderL.rotation.z=0.10+c.talk*0.25+(style==='gatherer'?Math.sin(idle*0.9)*0.035*idleWeight:0);
+  j.shoulderR.rotation.z=-0.10-c.talk*0.25+(style==='scholar'?0.04*idleWeight:0);
+  j.elbowL.rotation.x=-0.25-(moving?Math.abs(s)*0.5:0)-c.talk*0.7+(style==='hunter'?Math.sin(idle*0.55)*0.06*idleWeight:0);
+  j.elbowR.rotation.x=-0.25-(moving?Math.abs(s)*0.5:0)-c.talk*0.55+(style==='gatherer'?Math.sin(idle*0.8)*0.08*idleWeight:0);
+  j.hips.position.y=c.spec.height*0.52+(moving?Math.abs(Math.cos(ph))*(run?0.075:0.04):breathe*0.008);
+  j.spine.rotation.x=(c.spec.hunch||0)+(run?0.16:moving?0.05:breathe*0.015);
+  j.spine.rotation.y=moving?Math.sin(ph)*0.10:(style==='restless'?sway*0.035:style==='hunter'?Math.sin(idle*0.52)*0.018:0);
+  lerpAxis(j.spine,'z',moving?0:(style==='restless'?sway*idleLean:style==='gatherer'?sway*idleLean*0.55:0),7);
+  j.hips.rotation.z=THREE.MathUtils.clamp(-(opts.turnRate||0)*0.10,-0.22,0.22);
   const look=opts.lookYaw||0;
-  j.neck.rotation.y+= (THREE.MathUtils.clamp(look,-0.9,0.9)-j.neck.rotation.y)*Math.min(1,dt*5);
-  j.neck.rotation.x=moving&&run?0.08:Math.sin(t*0.9)*0.03;
+  const idleLook=style==='hunter'?glance*0.18:style==='gatherer'?Math.sin(idle*0.31)*0.08:style==='restless'?Math.sin(idle*1.1)*0.12:style==='scholar'?Math.sin(idle*0.24)*0.05:Math.sin(idle*0.4)*0.035;
+  j.neck.rotation.y+=(THREE.MathUtils.clamp(look+idleLook*idleWeight,-0.9,0.9)-j.neck.rotation.y)*Math.min(1,dt*5);
+  const neckX=moving&&run?0.08:Math.sin(t*0.9)*0.03+(style==='scholar'?-0.025:0);
+  j.neck.rotation.x+=(neckX-j.neck.rotation.x)*Math.min(1,dt*5);
 }
