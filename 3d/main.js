@@ -419,6 +419,51 @@ for(const b of SCENE.buildings){
   }
   // 烟囱
   g.add(box(0.55,1.1,0.55,stoneM,b.w/4,roofY+roofH*0.72,-b.d/6));
+  // 职业建筑专属外部设施：药师堂晾药架、猎户屋猎具架，避免仅靠招牌区分用途。
+  if(b.id==='house_yaoshi'){
+    const rackX=-b.w/2-0.72,rackZ=-0.15;
+    for(const z of [-1.25,1.25]){
+      g.add(box(0.13,2.25,0.13,woodD,rackX,1.18,z));
+      g.add(box(0.13,2.25,0.13,woodD,rackX,1.18,z+0.3));
+    }
+    for(const yRack of [0.62,1.55,2.2]){
+      g.add(box(0.16,0.12,3.0,wood,rackX,yRack,0));
+    }
+    // 悬挂药束：不同高度与色泽，作为远距离可识别的药材轮廓。
+    const herbColors=[0x66894e,0x8b9b55,0x9b7848,0x557d68];
+    for(let n=0;n<9;n++){
+      const z=-1.15+n*0.29,h=0.42+(n%3)*0.12;
+      const stem=new THREE.Mesh(new THREE.CylinderGeometry(0.018,0.025,h,6),mat(herbColors[n%herbColors.length]));
+      stem.position.set(rackX-0.08,1.42-h*0.35,z);stem.rotation.z=(n%2?0.12:-0.12);g.add(stem);
+      for(let k=0;k<3;k++){
+        const leaf=new THREE.Mesh(new THREE.SphereGeometry(0.075,8,6),mat(herbColors[(n+k)%herbColors.length]));
+        leaf.scale.set(0.55,1.45,0.55);leaf.position.set(rackX-0.08+(k-1)*0.055,1.28-k*0.11,z+(k-1)*0.07);g.add(leaf);
+      }
+    }
+    for(let n=0;n<3;n++){
+      const jar=new THREE.Mesh(new THREE.CylinderGeometry(0.22,0.27,0.48,12),mat(0x8b765e,0.82));
+      jar.position.set(-b.w/2-0.55,0.48,-1.1+n*0.72);jar.castShadow=true;g.add(jar);
+      const rim=new THREE.Mesh(new THREE.TorusGeometry(0.20,0.035,7,14),woodD);
+      rim.rotation.x=Math.PI/2;rim.position.set(jar.position.x,0.72,jar.position.z);g.add(rim);
+    }
+  }
+  if(b.id==='house_shen'){
+    const rackZ=-b.d/2-0.68,rackX=b.w/2+0.58;
+    for(const x of [-0.78,0.78]){
+      g.add(box(0.13,1.85,0.13,woodD,rackX+x,1.0,rackZ));
+      g.add(box(0.13,1.85,0.13,woodD,rackX+x,1.0,rackZ+0.35));
+    }
+    g.add(box(1.8,0.12,0.15,wood,rackX,1.82,rackZ+0.16));
+    // 竖挂猎弓与箭筒，造型简洁但与药材架有明显区别。
+    const bow=new THREE.Mesh(new THREE.TorusGeometry(0.43,0.035,8,24,Math.PI*1.2),woodD);
+    bow.position.set(rackX,1.05,rackZ+0.12);bow.rotation.z=Math.PI/2;g.add(bow);
+    const quiver=new THREE.Mesh(new THREE.CylinderGeometry(0.13,0.17,0.72,10),mat(0x7a5638));
+    quiver.position.set(rackX+0.48,0.75,rackZ+0.18);quiver.rotation.z=-0.12;g.add(quiver);
+    for(let a=0;a<5;a++){
+      const arrow=new THREE.Mesh(new THREE.CylinderGeometry(0.012,0.012,0.82,5),woodD);
+      arrow.position.set(rackX+0.43+(a-2)*0.045,1.28,rackZ+0.18);arrow.rotation.z=(a-2)*0.025;g.add(arrow);
+    }
+  }
   // 门（双扇木板纹理+门环+石台阶+门楣牌匾，入口南侧与interactables一致）
   g.add(box(1.86,2.66,0.18,woodD,0,1.62,b.d/2+0.04));
   for(const s of [-1,1]){ g.add(box(0.8,2.44,0.1,wood,s*0.41,1.58,b.d/2+0.13));
