@@ -3757,7 +3757,13 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
       else if (op === 'act') result = battle3dAct(c, ctx.body);
       else return send(ctx, 400, { error:'op须为start/act/state' });
       if (result.error) return send(ctx, result.retryAfterMs ? 429 : 400, result);
-      if (requestId && op === 'act' && result.done) c.processedRequests[requestId] = result;
+      // start/act 的每次成功响应都按 requestId 幂等缓存；包括未结束的回合，
+      // 防止客户端超时重试把同一招重复执行。仅保留最近300条，避免存档无限增长。
+      if (requestId && ['start','act'].includes(op)) {
+        c.processedRequests[requestId] = result;
+        const ids = Object.keys(c.processedRequests);
+        if (ids.length > 300) for (const id of ids.slice(0, ids.length - 300)) delete c.processedRequests[id];
+      }
       save(); send(ctx, 200, { ...result, story:storyView(c), character:pubChar(c),
         ecology:ecologyView(c, pos) });
     },
