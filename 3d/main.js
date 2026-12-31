@@ -927,28 +927,45 @@ async function api(path, body) {
   return { status: r.status, j: await r.json().catch(() => ({})) };
 }
 async function loadStory() {
-  const m = await api('/story/meta'); storyMeta = m.j;
-  if (token && characterId) {
-    const r = await api(`/story?characterId=${characterId}`);
-    if (r.j.ok) storyState = r.j.story;
+  // 每次重新读取前先清空旧角色状态，避免切换账号/角色时短暂显示上一个存档。
+  storyState = null;
+  const m = await api('/story/meta');
+  if (!Array.isArray(m.j?.tasks)) {
+    storyMeta = null;
+    taskListEl.innerHTML = '<div class="task-list-label">任务资料暂不可用，请稍后重试。</div>';
+    taskListEl.style.display = 'block';
+    showToast(m.j?.error || '任务资料加载失败');
+    return;
   }
-  if (!storyState) { // 游客本地状态（不存档，明示）
-    storyState = { guest: true, tasks: storyMeta.tasks.map(t => ({ ...t, objective:t.objectives[0], state: t.task_id==='task_main_yaoshi_report'||t.task_id==='task_main_bridge_alt' ? 'locked' : 'available', progress: 0 })) };
+  storyMeta = m.j;
+  if (token && characterId) {
+    const r = await api(`/story?characterId=${encodeURIComponent(characterId)}`);
+    if (!r.j?.ok || !r.j?.story || !Array.isArray(r.j.story.tasks)) {
+      taskListEl.innerHTML = '<div class="task-list-label">角色任务存档读取失败，未切换到游客数据。</div>';
+      taskListEl.style.display = 'block';
+      showToast(r.j?.error || '角色任务读取失败');
+      return;
+    }
+    storyState = r.j.story;
+  } else { // 只有未登录游客才使用本地演示状态，绝不拿游客状态冒充登录存档。
+    storyState = { guest: true, tasks: storyMeta.tasks.map(t => ({ ...t, objective:t.objectives?.[0], state: t.task_id==='task_main_yaoshi_report'||t.task_id==='task_main_bridge_alt' ? 'locked' : 'available', progress: 0 })) };
   }
   renderTasks(); taskListEl.style.display='block'; document.getElementById('taskToggle').textContent='收起';
 }
 function renderTasks() {
-  if (!storyState) return;
-  const show = storyState.tasks.filter(t => t.state !== 'locked');
-  const current = show.find(t => ['active','ready','available'].includes(t.state) && t.state !== 'completed');
-  taskListEl.innerHTML = (current ? `<div class="task-current"><div class="task-current-kicker">当前指引 · ${CAT[current.category]||'探索'}</div><b>${current.title}</b><div class="task-current-desc">${current.objective.text}</div><div class="task-current-distance">距离目标约 ${Math.hypot(player.x-current.objective.target.x,player.z-current.objective.target.z).toFixed(0)} 米</div><button class="task task-go" data-task="${current.task_id}" type="button">前往任务地点 ›</button></div>` : '') + `<div class="task-list-label">任务记录</div>` + show.map(t => {
+  if (!storyState || !Array.isArray(storyState.tasks)) return;
+  const show = storyState.tasks.filter(t => t && t.state !== 'locked');
+  const current = show.find(t => ['active','ready','available'].includes(t.state) && t.state !== 'completed' && t.objective?.target);
+  taskListEl.innerHTML = (current ? `<div class="task-current"><div class="task-current-kicker">当前指引 · ${CAT[current.category]||'探索'}</div><b>${current.title||'当前任务'}</b><div class="task-current-desc">${current.objective.text||'前往目标地点'}</div><div class="task-current-distance">距离目标约 ${Math.hypot(player.x-current.objective.target.x,player.z-current.objective.target.z).toFixed(0)} 米</div><button class="task task-go" data-task="${current.task_id}" type="button">前往任务地点 ›</button></div>` : '') + `<div class="task-list-label">任务记录</div>` + show.map(t => {
     const done = t.state === 'completed';
-    const dist = Math.hypot(player.x - t.objective.target.x, player.z - t.objective.target.z);
+    const target = t.objective?.target;
+    const dist = target ? Math.hypot(player.x - target.x, player.z - target.z) : null;
+    const description = done ? '已完成' : (t.objective?.text || '目标资料暂缺') + (dist===null ? '' : ` · 约${dist.toFixed(0)}米`);
     return `<div class="task ${done?'done':''}" data-task="${t.task_id}">
-      <span class="cat">${CAT[t.category]||t.category}</span><b>${t.title}</b>${done?' ✓':''}
-      <div class="obj">${done ? '已完成' : t.objective.text + ` · 约${dist.toFixed(0)}米`}</div></div>`;
+      <span class="cat">${CAT[t.category]||t.category||'探索'}</span><b>${t.title||'未命名任务'}</b>${done?' ✓':''}
+      <div class="obj">${description}</div></div>`;
   }).join('') || (current ? '' : '暂无任务');
-  taskListEl.querySelectorAll('.task').forEach(el =>
+  taskListEl.querySelectorAll('.task[data-task]').forEach(el =>
     el.addEventListener('click', () => startTravel(el.dataset.task)));
 }
 const taskbarEl = document.getElementById('taskbar');
