@@ -119,6 +119,24 @@ export function makeCharacter(id){
     bow.position.set(0.05*u,0.30*u,-0.24*u*b); bow.rotation.set(0.2,0,2.2); spine.add(bow); }
   if(sp.accessory==='basket'){ const bk=cyl(0.20*u,0.15*u,0.34*u,mat(0xb08d57),0,0.22*u,-0.30*u,12); spine.add(bk);
     for(let i=0;i<5;i++) spine.add(sph(0.07*u,mat(0x6fae52),(i-2)*0.07*u,0.44*u,-0.30*u)); }
+  if(sp.accessory==='wrist'){
+    // 村中行脚人：护腕、腰侧卷轴筒与布带，强化行旅身份。
+    const wrap=mat(0x8a6547),cord=mat(0xc2a06b);
+    for(const side of [-1,1]){
+      const cuff=cyl(0.071*u,0.071*u,0.075*u,wrap,side*0.23*u*b,-0.28*u,0,12);
+      cuff.rotation.z=Math.PI/2;spine.add(cuff);
+      const stitch=cyl(0.073*u,0.073*u,0.018*u,cord,side*0.23*u*b,-0.28*u,0,12);
+      stitch.rotation.z=Math.PI/2;spine.add(stitch);
+    }
+    const tube=cyl(0.055*u,0.055*u,0.48*u,mat(0x9c7951),-0.27*u*b,0.17*u,-0.16*u,10);
+    tube.rotation.z=Math.PI/2.8;spine.add(tube);
+    for(const z of [-0.22,0.22]){
+      const cap=cyl(0.062*u,0.062*u,0.035*u,cord,-0.27*u*b,0.17*u+z*u,-0.16*u,10);
+      cap.rotation.z=Math.PI/2.8;spine.add(cap);
+    }
+    const strap=box(0.035*u,0.34*u,0.025*u,wrap,-0.22*u*b,0.20*u,-0.02*u);
+    strap.rotation.z=-0.32;spine.add(strap);
+  }
   const neck=new THREE.Group(); neck.position.y=0.56*u; spine.add(neck);
   neck.add(cyl(0.055*u,0.065*u,0.12*u,skin,0,0.02*u,0));
   const head=buildHead(sp); head.position.y=0.13*u+sp.headR*0.85; neck.add(head);
