@@ -3319,8 +3319,11 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
       send(ctx, 200, { character: pubChar(c) });
     },
     'POST /childhood': async (ctx) => {
-      const { characterId, option } = ctx.body;
+      const { characterId, option, requestId } = ctx.body;
       const c = getOwned(ctx, characterId); if (!c) return;
+      // 客户端重试/断线重放同一幕时返回首次结算，不重复增加关系与性格。
+      const requestKey = requestId ? `childhood:${String(requestId).slice(0, 120)}` : null;
+      if (requestKey && c.processedRequests?.[requestKey]) return send(ctx, 200, { ...c.processedRequests[requestKey], duplicate: true });
       if (c.stage !== 'childhood') return send(ctx, 400, { error: '不在童年阶段' });
       const scenes = childhoodScenes(c.origin, ORIGINS[c.origin]);
       const scene = scenes[c.childhoodStep];
@@ -3336,7 +3339,9 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
         option_text_id: outcome.text_id, close_text_id: close.text_id, version: scene.version });
       c.childhoodStep += 1;
       if (c.childhoodStep >= scenes.length) { c.stage = 'formal'; logEvent(`${c.name} 年满${c.startAge}岁，正式踏入南境`); }
-      save(); send(ctx, 200, { ok: true, text_id: outcome.text_id, version: outcome.version, outcome, close, character: pubChar(c) });
+      const response = { ok: true, text_id: outcome.text_id, version: outcome.version, outcome, close, character: pubChar(c) };
+      if (requestKey) c.processedRequests[requestKey] = response;
+      save(); send(ctx, 200, response);
     },
     'GET /world': async (ctx) => {
       const acc = auth(ctx); if (!acc) return send(ctx, 401, { error: '未登录' });
