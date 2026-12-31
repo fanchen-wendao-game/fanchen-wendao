@@ -2,11 +2,15 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <title>凡尘问道 · 石溪村3D原型</title>
 <style>
-html,body{margin:0;height:100%;overflow:hidden;background:#bfd9e8;font-family:"PingFang SC","Microsoft YaHei",sans-serif}
+html,body{margin:0;width:100%;height:100%;min-height:100dvh;overflow:hidden;background:#bfd9e8;font-family:"PingFang SC","Microsoft YaHei",sans-serif}
 #app,canvas{position:fixed;inset:0;width:100%;height:100%;touch-action:none}
 .panel{position:fixed;z-index:5;color:#fff8e8;background:rgba(24,36,28,.55);backdrop-filter:blur(8px);
  border:1px solid rgba(255,232,190,.35);border-radius:12px;padding:7px 11px;font-size:12.5px;line-height:1.5}
-#title{top:10px;left:10px}#hud{top:10px;right:10px}
+#title{top:10px;left:10px}
+#returnMain{position:fixed;z-index:20;top:calc(10px + env(safe-area-inset-top));left:10px;
+ color:#fff8e8;text-decoration:none;background:rgba(24,36,28,.62);backdrop-filter:blur(8px);
+ border:1px solid rgba(255,232,190,.45);border-radius:10px;padding:8px 12px;font-size:13px}
+@media(max-width:640px){#returnMain{top:calc(8px + env(safe-area-inset-top));left:8px;padding:7px 10px;font-size:12px}#title{top:52px;left:8px}}#hud{top:10px;right:10px}
 #status{bottom:10px;left:10px;max-width:56vw}
 #help{bottom:10px;right:10px;text-align:right}
 #taskbar{position:fixed;z-index:6;right:8px;bottom:56px;width:min(178px,46vw);color:#fff8e8;
@@ -79,6 +83,7 @@ html,body{margin:0;height:100%;overflow:hidden;background:#bfd9e8;font-family:"P
 @media(max-width:640px){#help{display:none}#status{max-width:50vw;font-size:11.5px}#title{font-size:11.5px}}
 </style></head><body>
 <div id="app"></div>
+<a id="returnMain" href="../" aria-label="返回主游戏">‹ 返回主界面</a>
 <div class="panel" id="title"><b>凡尘问道 · 石溪村3D原型</b><br>第四步：妖兽生态/战斗闭环（临时程序化模型，非正式资产）</div>
 <div class="panel" id="hud">加载中…</div>
 <div class="panel" id="status">连接服务端…</div>
