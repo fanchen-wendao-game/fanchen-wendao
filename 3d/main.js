@@ -8,7 +8,7 @@ import { browserApiConfig, classifyFetchError } from './api-config.js';
 import { makeMonster, animateMonster } from './monsters.js';
 import { assetPipeline } from './asset-loader.js';
 import { getAssetReadiness, CHARACTER_ASSET_SPECS } from './assets/manifest.js';
-import { attachCharacterAsset, updateCharacterAssetAnimations } from './character-asset-bridge.js';
+import { attachCharacterAsset, updateCharacterAssetAnimations, setCharacterAssetState, getCharacterAssetState } from './character-asset-bridge.js';
 const API_CFG = browserApiConfig(window); // 统一基址：config>?api=>localStorage>cloud>同源（禁散落硬编码）
 
 const app=document.getElementById('app');
@@ -1995,6 +1995,6 @@ function loop(now){
   window.__perf={fps,frameMs:+frameMs.toFixed(2),drawCalls:renderer.info.render.calls,triangles:renderer.info.render.triangles};
 }
 requestAnimationFrame(loop);
-window.__fcAssets={pipeline:assetPipeline,readiness:getAssetReadiness};
+window.__fcAssets={pipeline:assetPipeline,readiness:getAssetReadiness,characterState:getCharacterAssetState,setCharacterState:setCharacterAssetState};
 window.__fc3d={player,scene,camera,renderer,SCENE,tryInteract,closeDialogue,travel,startTravel,confirmArrivalInteract,getStory:()=>storyState,monsterMeshes,showEncounter,showBattle,battleAct,getBattle:()=>battleState,API_CFG,
   setCam:(y,p,d)=>{camYaw=y;camPitch=p;camDist=d;},teleport:(x,z,h)=>{player.x=x;player.z=z;if(h!==undefined)player.heading=h;}};
