@@ -176,8 +176,31 @@ export function makeCharacter(id){
     joints['shoulder'+side]=shoulder; joints['elbow'+side]=elbow;
     joints['hip'+side]=hip; joints['knee'+side]=knee;
   }
-  if(sp.accessory==='staff'){ const st=cyl(0.025,0.03,H*0.95,mat(0x6e5638),0.34*u*b,H*0.47,0.08*u); root.add(st);
-    root.add(sph(0.05,mat(0x8a6a42),0.34*u*b,H*0.96,0.08*u)); }
+  if(sp.accessory==='staff'){
+    // 药师专属药囊、葫芦与药签，和普通行脚人物形成清晰职业差异。
+    const leather=mat(0x73543a),brass=mat(0xb18b4d),jade=mat(0x668c78,0.42);
+    const satchel=new THREE.Group();
+    satchel.position.set(-0.24*u*b,0.08*u,0.18*u);satchel.rotation.z=-0.12;
+    satchel.add(mesh(new THREE.SphereGeometry(0.15*u,16,12),leather,0,0,0));
+    satchel.scale.set(1.0,0.78,0.62);hips.add(satchel);
+    const flap=box(0.19*u,0.10*u,0.025*u,mat(0x98734c),-0.24*u*b,0.18*u,0.275*u);
+    flap.rotation.z=-0.12;hips.add(flap);
+    const clasp=sph(0.025*u,brass,-0.24*u*b,0.16*u,0.294*u);hips.add(clasp);
+    const gourd=new THREE.Group();
+    gourd.position.set(0.22*u*b,0.18*u,0.20*u);gourd.rotation.z=-0.16;
+    gourd.add(sph(0.075*u,mat(0x9b7040),0,0,0,1,1.12,0.9));
+    gourd.add(sph(0.038*u,mat(0x9b7040),0,0.075*u,0,0.82,1.1,0.82));
+    gourd.add(cyl(0.023*u,0.026*u,0.045*u,brass,0,0.12*u,0,10));
+    gourd.add(cyl(0.013*u,0.013*u,0.06*u,leather,0,0.17*u,0,8));
+    hips.add(gourd);
+    for(let k=0;k<3;k++){
+      const tag=box(0.045*u,0.13*u,0.012*u,mat(0xd8c69a),0.10*u+k*0.045*u,0.02*u,0.19*u);
+      tag.rotation.z=(k-1)*0.12;hips.add(tag);
+    }
+    const st=cyl(0.025,0.03,H*0.95,mat(0x6e5638),0.34*u*b,H*0.47,0.08*u);root.add(st);
+    root.add(sph(0.05,jade,0.34*u*b,H*0.96,0.08*u));
+    const ferrule=cyl(0.033,0.033,0.07,brass,0.34*u*b,H*0.91,0.08*u,10);root.add(ferrule);
+  }
   root.traverse(o=>{ if(o.isMesh) o.castShadow=true; });
   return { group:root, joints, spec:sp, phase:Math.random()*6, talk:0 };
 }
