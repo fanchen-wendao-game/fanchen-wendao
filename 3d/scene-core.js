@@ -78,7 +78,7 @@ export function scatter(){
   let guard=0;
   while (trees.length<SCENE.treeCount && guard++<4000){
     const x=-74+r()*148, z=-74+r()*148;
-    if (clear(x,z,3)) trees.push({x,z,s:0.8+r()*0.7,kind:r()<0.35?'bamboo':'pine'});
+    if (clear(x,z,3)){const typeRoll=r();trees.push({x,z,s:0.8+r()*0.7,kind:typeRoll<0.28?'bamboo':typeRoll<0.62?'broadleaf':'pine'});}
   }
   guard=0;
   while (rocks.length<SCENE.rockCount && guard++<2000){
