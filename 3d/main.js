@@ -1038,6 +1038,7 @@ async function api(path, body) {
 async function loadStory() {
   // 每次重新读取前先清空旧角色状态，避免切换账号/角色时短暂显示上一个存档。
   storyState = null;
+  if (characterStage === 'dead') { taskListEl.innerHTML = '<div class="task-list-label">此世已终结，请完成轮回后再继续。</div>'; taskListEl.style.display='block'; return; }
   const m = await api('/story/meta');
   if (!Array.isArray(m.j?.tasks)) {
     storyMeta = null;
@@ -1492,7 +1493,8 @@ function renderTribulationRound(tr) {
     if (result.j.done) {
       endTribulationVisual();
       if (result.j.fallen) {
-        showResult('渡劫陨落', '天劫失败，角色已由服务端判定陨落。后续将进入死亡与轮回流程。');
+        showResult('此世陨落', '天劫已由服务端判定失败，角色此世终结。可以查看前世记录，并选择新的出身开始下一世。');
+        setTimeout(()=>openReincarnationPanel(result.j.character),180);
       } else if (result.j.success) {
         showResult('渡劫成功', '成功踏入' + (result.j.character?.realmInfo?.realm || tr.targetRealm) +
           '。境界、修为和存档已由服务端结算。');
@@ -1508,6 +1510,58 @@ function renderTribulationRound(tr) {
     renderTribulationRound(next);
   });
 }
+
+async function openReincarnationPanel(characterSnapshot) {
+  if(reincarnationBusy||!token||!characterId)return;
+  const c=characterSnapshot||{};
+  if(c.stage!=='dead' && characterStage!=='dead')return;
+  reincarnationBusy=true;
+  try{
+    const data=await api('/origins');
+    const origins=data.j?.origins;
+    if(!Array.isArray(origins)||!origins.length){showToast(data.j?.error||'轮回出身资料读取失败');return;}
+    const history=Array.isArray(c.pastLives)?c.pastLives:[];
+    const historyHtml=history.length?'<p>前世记录：'+history.map(v=>escapeHtml('第'+v.lifeNumber+'世 · '+v.originName+' · '+(v.death?.realm||'境界未知'))).join('；')+'</p>':'<p>这是当前角色的第一世。</p>';
+    const choices=origins.map(o=>({choice_id:o.id,text:o.name+' · '+o.location+' · '+o.familyTier}));
+    choices.push({choice_id:'cancel',text:'暂不轮回'});
+    openChoiceDialogue('轮回 · 选择下一世出身',historyHtml+'<p>前世修为、财富、装备与关系不会继承；仅保留一条机缘线索。选择出身后，将重新经历三幕童年。</p>',choices,async originId=>{
+      if(originId==='cancel'){closeDialogue();reincarnationBusy=false;return;}
+      const chosen=origins.find(o=>o.id===originId);
+      const result=await api('/reincarnate',{characterId,origin:originId});
+      if(!result.j?.ok||!result.j.character){closeDialogue();showToast(result.j?.error||'轮回结算失败');reincarnationBusy=false;return;}
+      const next=result.j.character;
+      characterStage=next.stage||'childhood';
+      localStorage.setItem('fc_char',String(next.id||characterId));
+      player.x=SCENE.spawn.x;player.z=SCENE.spawn.z;player.heading=SCENE.spawn.heading;player.y=heightAt(player.x,player.z);
+      closeDialogue();
+      showChildhoodSequence(chosen,0);
+    });
+  }catch(err){showToast('轮回资料读取异常，请稍后重试');console.error('reincarnation panel failed',err);}
+  finally{reincarnationBusy=false;}
+}
+async function showChildhoodSequence(origin,step) {
+  const scenes=origin?.childhood;
+  if(!Array.isArray(scenes)||step>=scenes.length){
+    characterStage='formal';
+    await fetch(API_CFG.apiUrl('/position'),{method:'POST',headers:{'Content-Type':'application/json',...(API_CFG.publishableKey?{apikey:API_CFG.publishableKey}:{}),Authorization:'Bearer '+token},
+      body:JSON.stringify({characterId,place_id:SCENE.place_id,x:SCENE.spawn.x,z:SCENE.spawn.z,heading:SCENE.spawn.heading})}).catch(()=>{});
+    await initFromServer();await loadStory();
+    showResult('新的一世 · 踏入南境','童年三幕已完成。新的角色状态已经写入服务端存档，继续在石溪村世界中探索。');
+    return;
+  }
+  const scene=scenes[step];
+  if(!scene||!Array.isArray(scene.options)||!scene.options.length){showToast('童年剧情资料不完整，未跳过未完成选择');return;}
+  const options=scene.options.map((o,i)=>({choice_id:String(i),text:o.text}));
+  openChoiceDialogue('童年 · '+(step+1)+'/3 · '+scene.title,'<p>'+escapeHtml(scene.text||'')+'</p>',options,async choice=>{
+    const result=await api('/childhood',{characterId,option:Number(choice)});
+    if(!result.j?.ok){closeDialogue();showToast(result.j?.error||'童年选择未能结算');return;}
+    closeDialogue();
+    const outcome=result.j.outcome?.text||'你的选择将成为这一世的起点。';
+    const close=result.j.close?.text||'';
+    openChoiceDialogue('童年回忆 · '+(step+1)+'/3','<p>'+escapeHtml(outcome)+'</p><p>'+escapeHtml(close)+'</p>',[{choice_id:'continue',text:step===scenes.length-1?'走向南境':'继续下一幕'}],async()=>{closeDialogue();showChildhoodSequence(origin,step+1);});
+  });
+}
+
 function cHasTribulationArtifact() {
   return !!window.__fcCultivationCharacter?.artifact?.obtained &&
     window.__fcCultivationCharacter.artifact.state === 'hovering' &&
@@ -1681,6 +1735,7 @@ function updateMonsters(dt, t) {
 // ---- 服务端衔接 ----
 const token=localStorage.getItem('fc_token')||'';
 let characterId=null,lastSave=0;
+let characterStage=null, reincarnationBusy=false;
 const statusEl=document.getElementById('status');
 async function initFromServer(){
   if(!token){statusEl.textContent='游客演示（未登录）：位置不存档。';return;}
@@ -1694,6 +1749,7 @@ async function initFromServer(){
     if(!c){statusEl.textContent=chars.length?'当前账号有多个角色，请先选择角色。':'当前账号尚无角色，请先创建角色。';showToast(chars.length?'当前账号有多个角色，请先选择角色':'当前账号尚无角色，请先创建角色');return;}
     if(c.id===undefined||c.id===null||String(c.id)===''){statusEl.textContent='角色资料缺少有效ID，已停止加载存档。';showToast('角色资料异常，在线存档未加载');return;}
     characterId=c.id;
+    characterStage=c.stage||'formal';
     const pos=c.pos;
     if(pos&&pos.place_id===SCENE.place_id&&Number.isFinite(pos.x)&&Number.isFinite(pos.z)){
       player.x=pos.x;player.z=pos.z;
@@ -1701,6 +1757,7 @@ async function initFromServer(){
       player.y=heightAt(player.x,player.z);
     }
     statusEl.textContent=`已登录：${c.name||'角色'} · ${c.location||'未知地点'}`;
+    if(characterStage==='dead') { setTimeout(()=>openReincarnationPanel(c),180); }
   }catch{
     characterId=null;
     statusEl.textContent='账号服务连接失败：已停止加载存档与在线结算，请检查网络后重新进入。';showToast('账号服务连接失败，在线存档与结算已停止');
