@@ -552,18 +552,19 @@ async function loadStory() {
   if (!storyState) { // 游客本地状态（不存档，明示）
     storyState = { guest: true, tasks: storyMeta.tasks.map(t => ({ ...t, objective:t.objectives[0], state: t.task_id==='task_main_yaoshi_report'||t.task_id==='task_main_bridge_alt' ? 'locked' : 'available', progress: 0 })) };
   }
-  renderTasks(); taskListEl.style.display='none'; document.getElementById('taskToggle').textContent='展开';
+  renderTasks(); taskListEl.style.display='block'; document.getElementById('taskToggle').textContent='收起';
 }
 function renderTasks() {
   if (!storyState) return;
   const show = storyState.tasks.filter(t => t.state !== 'locked');
-  taskListEl.innerHTML = show.map(t => {
+  const current = show.find(t => ['active','ready','available'].includes(t.state) && t.state !== 'completed');
+  taskListEl.innerHTML = (current ? `<div class="task-current"><div class="task-current-kicker">当前指引 · ${CAT[current.category]||'探索'}</div><b>${current.title}</b><div class="task-current-desc">${current.objective.text}</div><div class="task-current-distance">距离目标约 ${Math.hypot(player.x-current.objective.target.x,player.z-current.objective.target.z).toFixed(0)} 米</div><button class="task-go" data-task="${current.task_id}" type="button">前往任务地点 ›</button></div>` : '') + `<div class="task-list-label">任务记录</div>` + show.map(t => {
     const done = t.state === 'completed';
     const dist = Math.hypot(player.x - t.objective.target.x, player.z - t.objective.target.z);
     return `<div class="task ${done?'done':''}" data-task="${t.task_id}">
       <span class="cat">${CAT[t.category]||t.category}</span><b>${t.title}</b>${done?' ✓':''}
       <div class="obj">${done ? '已完成' : t.objective.text + ` · 约${dist.toFixed(0)}米`}</div></div>`;
-  }).join('') || '暂无任务';
+  }).join('') || (current ? '' : '暂无任务');
   taskListEl.querySelectorAll('.task').forEach(el =>
     el.addEventListener('click', () => startTravel(el.dataset.task)));
 }
@@ -853,7 +854,7 @@ const statusEl=document.getElementById('status');
 async function initFromServer(){
   if(!token){statusEl.textContent='游客演示（未登录）：位置不存档。';return;}
   try{const r=await fetch(API_CFG.apiUrl('/characters'),{headers:{...(API_CFG.publishableKey?{apikey:API_CFG.publishableKey}:{}),Authorization:'Bearer '+token}});
-    const j=await r.json();const c=(j.characters||[])[0];
+    const j=await r.json();const wanted=localStorage.getItem('fc_char');const chars=j.characters||[];const c=chars.find(v=>String(v.id)===String(wanted))||chars[chars.length-1];
     if(c){characterId=c.id;
       if(c.pos&&c.pos.place_id===SCENE.place_id){player.x=c.pos.x;player.z=c.pos.z;player.heading=c.pos.heading||0;}
       statusEl.textContent=`已登录：${c.name} · ${c.location} 位置自动存档`;}
