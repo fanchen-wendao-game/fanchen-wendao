@@ -1463,10 +1463,19 @@ async function initFromServer(){
     const c=wanted?chars.find(v=>String(v.id)===String(wanted)):chars.length===1?chars[0]:null;
     if(wanted&&!c){statusEl.textContent='上次选择的角色不属于当前账号或已不可用，请重新选择角色。';return;}
     if(!c){statusEl.textContent=chars.length?'当前账号有多个角色，请先选择角色。':'当前账号尚无角色，请先创建角色。';return;}
+    if(c.id===undefined||c.id===null||String(c.id)===''){statusEl.textContent='角色资料缺少有效ID，已停止加载存档。';return;}
     characterId=c.id;
-    if(c.pos&&c.pos.place_id===SCENE.place_id){player.x=c.pos.x;player.z=c.pos.z;player.heading=c.pos.heading||0;}
-    statusEl.textContent=`已登录：${c.name} · ${c.location} 位置自动存档`;
-  }catch{statusEl.textContent='服务端未连接：本地演示模式';}
+    const pos=c.pos;
+    if(pos&&pos.place_id===SCENE.place_id&&Number.isFinite(pos.x)&&Number.isFinite(pos.z)){
+      player.x=pos.x;player.z=pos.z;
+      if(Number.isFinite(pos.heading))player.heading=pos.heading;
+      player.y=heightAt(player.x,player.z);
+    }
+    statusEl.textContent=`已登录：${c.name||'角色'} · ${c.location||'未知地点'}`;
+  }catch{
+    characterId=null;
+    statusEl.textContent='账号服务连接失败：已停止加载存档与在线结算，请检查网络后重新进入。';
+  }
 }
 async function savePos(){ if(!token||!characterId)return;
   try{await fetch(API_CFG.apiUrl('/position'),{method:'POST',headers:{'Content-Type':'application/json',...(API_CFG.publishableKey?{apikey:API_CFG.publishableKey}:{}),Authorization:'Bearer '+token},
