@@ -8,7 +8,7 @@ const mixers = new Set();
 function findClip(clips, requested, fallbackPattern) {
   if (!clips?.length) return null;
   const wanted = String(requested || '').toLowerCase();
-  return clips.find(c => c.name.toLowerCase() === wanted) || clips.find(c => fallbackPattern.test(c.name)) || null;
+  return clips.find(c => String(c.name || '').toLowerCase() === wanted) || clips.find(c => fallbackPattern.test(String(c.name || ''))) || null;
 }
 
 export async function attachCharacterAsset(character, spec, pipeline) {
@@ -16,9 +16,12 @@ export async function attachCharacterAsset(character, spec, pipeline) {
   // 在异步加载前记录临时人物自身的网格；不要误隐藏随后挂载的任务标记、名称牌或场景道具。
   const fallbackMeshes = new Set();
   character.group.traverse(node => { if (node.isMesh) fallbackMeshes.add(node); });
+  let model = null;
+  let mixer = null;
+  let state = null;
   try {
     const record = await pipeline.load(spec.id || spec.url, spec.url);
-    const model = clone(record.scene);
+    model = clone(record.scene);
     model.updateMatrixWorld(true);
     const bounds = new THREE.Box3().setFromObject(model);
     const size = new THREE.Vector3(); bounds.getSize(size);
@@ -35,7 +38,7 @@ export async function attachCharacterAsset(character, spec, pipeline) {
     const animations = record.animations || [];
     if (spec.requireAnimations) {
       const requiredStates = Object.keys(spec.animations || {});
-      const patterns = { idle: /idle|stand|breath/i, walk: /walk|walking/i, run: /run|sprint/i, talk: /talk|speak|gesture/i };
+      const patterns = { idle: /idle|stand|breath/i, walk: /walk|walking/i, run: /run|sprint/i, talk: /talk|speak|gesture/i, attack: /attack|hit|strike/i, hit: /hit|hurt|damage/i, death: /death|die|dead/i };
       const missing = requiredStates.filter(name => !findClip(animations, spec.animations?.[name], patterns[name] || new RegExp(name, 'i')));
       if (missing.length) throw new Error('角色动画片段缺失：' + missing.join(', '));
     }
@@ -46,22 +49,30 @@ export async function attachCharacterAsset(character, spec, pipeline) {
     model.position.y -= fitted.min.y;
     if (spec.forwardAxis === '-Z') model.rotation.y = Math.PI;
     model.traverse(node => { if (node.isMesh) { node.castShadow = true; node.receiveShadow = true; } });
-    // 先完成所有硬性验收，再挂载正式模型并隐藏临时网格；任何验证失败都必须保留原人物。
-    character.group.add(model);
-    // 只隐藏程序化人物原有 Mesh，不隐藏后续挂载的名称牌、任务标记等 Sprite/辅助对象。
-    for (const node of fallbackMeshes) node.visible = false;
-    let state = null;
+    // 动画初始化先在未挂载状态完成；全部成功后再一次性替换，避免半途失败留下空人物。
     if (animations.length) {
-      const mixer = new THREE.AnimationMixer(model);
+      mixer = new THREE.AnimationMixer(model);
       state = { mixer, animations, spec, activeAction: null, activeName: null };
-      mixers.add(mixer); characterStates.set(character, state);
-      playState(character, 'idle', 0);
+      const idleClip = findClip(animations, spec.animations?.idle, /idle|stand|breath/i);
+      if (idleClip) {
+        const action = mixer.clipAction(idleClip);
+        action.reset().setEffectiveTimeScale(1).setEffectiveWeight(1).play();
+        state.activeAction = action; state.activeName = 'idle';
+      }
     } else if (spec.requireAnimations) {
       throw new Error('角色模型没有动画片段，无法满足该角色动画要求');
     }
+    character.group.add(model);
+    for (const node of fallbackMeshes) node.visible = false;
+    if (state) { mixers.add(mixer); characterStates.set(character, state); }
     character.formalAsset = model;
     return { status: 'replaced', model, animations, hasRig, rigBoneCount };
   } catch (error) {
+    if (model?.parent) model.parent.remove(model);
+    if (mixer) { mixer.stopAllAction(); mixers.delete(mixer); }
+    for (const node of fallbackMeshes) node.visible = true;
+    characterStates.delete(character);
+    if (character.formalAsset === model) delete character.formalAsset;
     console.warn('[凡尘问道] 正式角色模型未能加载，保留临时模型：', error);
     return { status: 'fallback', error: error?.message || String(error) };
   }
