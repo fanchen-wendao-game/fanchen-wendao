@@ -273,6 +273,14 @@ for(const b of SCENE.buildings){
   const g=new THREE.Group(),y=heightAt(b.x,b.z);
   const wood=texMat(TEX.wood,0xb99a7c),woodD=texMat(TEX.wood,0x8a6f52);
   const wallM=texMat(TEX.plaster,b.wall),stoneM=texMat(TEX.stone,0xbdb8aa);
+  // 墙面分区：下部石墙裙、上部灰泥、局部木骨架与外露梁枋，打破整面白盒。
+  const wallBand=box(b.w+0.035,0.48,b.d+0.035,texMat(TEX.plaster,0xd4c7aa),0,0.94,0);
+  g.add(wallBand);
+  for(const side of [-1,1]){
+    g.add(box(b.w+0.2,0.12,0.16,woodD,0,b.h*0.62+0.18,side*(b.d/2+0.12)));
+    g.add(box(0.12,b.h*0.42,0.12,woodD,-b.w/2+0.42,b.h*0.37,side*(b.d/2+0.1)));
+    g.add(box(0.12,b.h*0.42,0.12,woodD,b.w/2-0.42,b.h*0.37,side*(b.d/2+0.1)));
+  }
   g.add(box(b.w+0.9,0.45,b.d+0.9,stoneM,0,0.22,0));                            // 石基
   g.add(box(b.w,b.h*0.62,b.d,wallM,0,b.h*0.31+0.32,0));                        // 暖白墙
   g.add(box(b.w+0.12,0.5,b.d+0.12,stoneM,0,0.62,0));                           // 墙裙石脚
