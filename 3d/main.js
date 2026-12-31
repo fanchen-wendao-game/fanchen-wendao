@@ -7,7 +7,8 @@ import { TravelController } from './nav-core.js';
 import { browserApiConfig, classifyFetchError } from './api-config.js';
 import { makeMonster, animateMonster } from './monsters.js';
 import { assetPipeline } from './asset-loader.js';
-import { getAssetReadiness } from './assets/manifest.js';
+import { getAssetReadiness, CHARACTER_ASSET_SPECS } from './assets/manifest.js';
+import { attachCharacterAsset, updateCharacterAssetAnimations } from './character-asset-bridge.js';
 const API_CFG = browserApiConfig(window); // 统一基址：config>?api=>localStorage>cloud>同源（禁散落硬编码）
 
 const app=document.getElementById('app');
@@ -944,6 +945,8 @@ function makeLabel(text){
 finalizeBlobShadows();
 mergeStatic(scene); // 全场景静态合批（建筑/桥/篱笆横杆/岸石/石灯/稻草人等）
 const playerMesh=makeCharacter('player'); mergeStatic(playerMesh.group); scene.add(playerMesh.group);
+// 正式 GLB 可用时异步替换视觉层；未登记/加载失败时保留当前临时模型，不阻塞进入世界。
+if(CHARACTER_ASSET_SPECS.player.url) attachCharacterAsset(playerMesh,CHARACTER_ASSET_SPECS.player,assetPipeline);
 const playerBlob=blobShadow(SCENE.spawn.x,SCENE.spawn.z,0.62,0.62); // 角色接触阴影随行
 const npcMeshes=SCENE.npcs.map(n=>{
   const p=makeCharacter(n.person_id);
@@ -1950,6 +1953,7 @@ function loop(now){
   playerBlob.position.set(player.x,player.y+0.05,player.z);
   playerMesh.group.rotation.y=player.heading;
   animateCharacter(playerMesh,player.speed,dt,now/1000,{turnRate});
+  updateCharacterAssetAnimations(dt);
   for(const p of npcMeshes){
     const dx=player.x-p.def.x,dz=player.z-p.def.z,dist=Math.hypot(dx,dz);
     if(dist>42&&talkingId!==p.def.person_id) continue; // 远距NPC跳过动画更新（不可见细节）
