@@ -1832,13 +1832,28 @@ function showBattle(b) {
 }
 async function battleAct(action) {
   if (!battleState) return;
+  const beforePlayerHp = Number(battleState.player?.hp);
+  const beforeMonsterHp = Number(battleState.monster?.hp);
+  const battleId = battleState.battle_id;
   const body = { characterId, op: 'act', action, x: +player.x.toFixed(2), z: +player.z.toFixed(2),
-    place_id: SCENE.place_id, requestId: 'b3d_' + battleState.battle_id + '_' + battleState.exchange + '_' + action };
+    place_id: SCENE.place_id, requestId: 'b3d_' + battleId + '_' + battleState.exchange + '_' + action };
   if (action === 'skill') body.skillId = (storyState && window.__fcSkillId) || 'xiwen';
+  // 仅在请求发出时触发动作；最终受击/死亡必须以服务端结算为准。
+  if (['attack', 'skill', 'artifact'].includes(action)) setCharacterAssetState(playerMesh, 'attack');
   const r = await api('/battle3d', body);
   if (!r.j.ok) { showToast(r.j.error || '行动失败'); return; }
   if (r.j.ecology) applyEcology(r.j.ecology);
   if (r.j.story) { storyState = r.j.story; renderTasks(); }
+  const settledBattle = r.j.battle3d;
+  const afterPlayerHp = Number(settledBattle?.player?.hp);
+  const afterMonsterHp = Number(settledBattle?.monster?.hp);
+  if (r.j.outcome === 'defeat' || (r.j.done && r.j.outcome === 'defeat')) {
+    setCharacterAssetState(playerMesh, 'death');
+  } else if (Number.isFinite(beforePlayerHp) && Number.isFinite(afterPlayerHp) && afterPlayerHp < beforePlayerHp) {
+    setCharacterAssetState(playerMesh, 'hit');
+  } else if (Number.isFinite(beforeMonsterHp) && Number.isFinite(afterMonsterHp) && afterMonsterHp < beforeMonsterHp) {
+    // 主角动作已经播放；妖兽实际受击由服务端生态状态决定，不在此猜测妖兽身份。
+  }
   if (r.j.done) {
     battleState = null; battleEl.classList.remove('show');
     const drops = (r.j.drops || []).filter(d => d.got).map(d => `${d.item_id}×${d.qty}`).join('、');
