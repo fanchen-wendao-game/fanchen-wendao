@@ -1821,8 +1821,8 @@ function onMonsterDetected(monsterId) {
 function showEncounter(m) {
   const name = m.known_level >= 1 ? m.monster_name : '未知妖兽';
   openChoiceDialogue(`遭遇 · ${name}`,
-    `<p>${m.known_level >= 1 ? (m.behavior_hint || '') : '林影里有双眼睛盯着你，轮廓看不真切。'}</p>
-     <p class="note">${m.sign_text || ''} 距离约${m.dist ?? '?'}米。不强制战斗，可观察、规避或撤离。</p>`,
+    `<p>${m.known_level >= 1 ? escapeHtml(m.behavior_hint || '') : '林影里有双眼睛盯着你，轮廓看不真切。'}</p>
+     <p class="note">${escapeHtml(m.sign_text || '')} 距离约${escapeHtml(m.dist ?? '?')}米。不强制战斗，可观察、规避或撤离。</p>`,
     [{ choice_id: 'fight', text: '迎战' }, { choice_id: 'observe', text: '观察辨识' },
      { choice_id: 'avoid', text: '避开它' }, { choice_id: 'evacuate', text: '撤回村里' }],
     async (choiceId) => {
@@ -1975,7 +1975,9 @@ function updateMonsters(dt, t) {
     g.rotation.y += dh * Math.min(1, dt * 6);
     const distP = Math.hypot(player.x - g.position.x, player.z - g.position.z);
     e.data.dist = +distP.toFixed(1);
-    if (distP < 9 && e.data.current_state !== 'dead' && (!nearestMonster || distP < nearestMonster.data.dist))
+    // 已死亡、已消失或正在逃离的妖兽不可再次触发近距离遭遇入口。
+    const encounterable = !['dead', 'gone', 'flee'].includes(e.data.current_state);
+    if (distP < 9 && encounterable && (!nearestMonster || distP < nearestMonster.data.dist))
       nearestMonster = e;
     e.mesh.group.visible = distP < 48 && e.data.current_state !== 'gone'; // 远距妖兽不渲染，保draw基线
     if (e.animOverride && performance.now() > e.animOverrideUntil && e.animOverride !== 'dead' && e.animOverride !== 'gone') {
