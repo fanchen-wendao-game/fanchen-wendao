@@ -1,9 +1,15 @@
 // 正式角色模型桥接：仅在 manifest 提供真实 GLB/GLTF URL 时启用。
-// 保留角色根节点位置/朝向/任务标记；隐藏临时程序化 Mesh，加载失败则完整回退。
+// 验证尺寸/骨骼，加载失败回退临时模型；按角色状态切换动画并交叉淡入淡出。
 import * as THREE from './vendor/three.module.js';
 import { clone } from './vendor/SkeletonUtils.js';
+const characterStates = new WeakMap();
 const mixers = new Set();
-const clipsByCharacter = new WeakMap();
+
+function findClip(clips, requested, fallbackPattern) {
+  if (!clips?.length) return null;
+  const wanted = String(requested || '').toLowerCase();
+  return clips.find(c => c.name.toLowerCase() === wanted) || clips.find(c => fallbackPattern.test(c.name)) || null;
+}
 
 export async function attachCharacterAsset(character, spec, pipeline) {
   if (!spec?.url) return { status: 'not-configured' };
@@ -13,7 +19,10 @@ export async function attachCharacterAsset(character, spec, pipeline) {
     model.updateMatrixWorld(true);
     const bounds = new THREE.Box3().setFromObject(model);
     const size = new THREE.Vector3(); bounds.getSize(size);
-    if (!Number.isFinite(size.y) || size.y < 0.2 || size.y > 20) throw new Error('角色模型高度异常，拒绝替换临时模型');
+    if (!Number.isFinite(size.y) || size.y < 0.2 || size.y > 20 || size.x > 20 || size.z > 20) throw new Error('角色模型尺寸异常，拒绝替换临时模型');
+    let hasRig = false;
+    model.traverse(node => { if (node.isSkinnedMesh) hasRig = true; });
+    if (spec.requireRig && !hasRig) throw new Error('该角色资产要求骨骼蒙皮，但模型未检测到 SkinnedMesh');
     const targetHeight = Number(spec.targetHeight) || character.spec?.height || 1.6;
     model.scale.multiplyScalar(targetHeight / size.y);
     model.updateMatrixWorld(true);
@@ -22,23 +31,43 @@ export async function attachCharacterAsset(character, spec, pipeline) {
     if (spec.forwardAxis === '-Z') model.rotation.y = Math.PI;
     model.traverse(node => { if (node.isMesh) { node.castShadow = true; node.receiveShadow = true; } });
     character.group.add(model);
-    // 模型挂载成功后才隐藏旧视觉，失败绝不留下空角色。
-    character.group.traverse(node => { if (node.isMesh && !model.getObjectById(node.id)) node.visible = false; });
-    if (record.animations?.length) {
+    // 只隐藏程序化人物原有 Mesh，不隐藏后续挂载的名称牌、任务标记等 Sprite/辅助对象。
+    character.group.traverse(node => {
+      if (node.isMesh && node !== model && !model.getObjectById(node.id)) node.visible = false;
+    });
+    const animations = record.animations || [];
+    let state = null;
+    if (animations.length) {
       const mixer = new THREE.AnimationMixer(model);
-      const preferred = spec.animations?.idle;
-      const idle = record.animations.find(clip => clip.name === preferred) || record.animations[0];
-      if (idle) mixer.clipAction(idle).play();
-      mixers.add(mixer); clipsByCharacter.set(character, { mixer, animations: record.animations, spec });
+      state = { mixer, animations, spec, activeAction: null, activeName: null };
+      mixers.add(mixer); characterStates.set(character, state);
+      playState(character, 'idle', 0);
+    } else if (spec.requireAnimations) {
+      throw new Error('角色模型没有动画片段，无法满足该角色动画要求');
     }
     character.formalAsset = model;
-    return { status: 'replaced', model, animations: record.animations || [] };
+    return { status: 'replaced', model, animations, hasRig };
   } catch (error) {
     console.warn('[凡尘问道] 正式角色模型未能加载，保留临时模型：', error);
     return { status: 'fallback', error: error?.message || String(error) };
   }
 }
 
-export function updateCharacterAssetAnimations(dt) {
-  for (const mixer of mixers) mixer.update(Math.min(Math.max(dt, 0), 0.05));
+function playState(character, stateName, fade = 0.18) {
+  const state = characterStates.get(character);
+  if (!state || state.activeName === stateName) return;
+  const patterns = { idle: /idle|stand|breath/i, walk: /walk|walking/i, run: /run|sprint/i, talk: /talk|speak|gesture/i };
+  const clip = findClip(state.animations, state.spec.animations?.[stateName], patterns[stateName] || /idle/i);
+  if (!clip) return;
+  const next = state.mixer.clipAction(clip);
+  next.reset().setEffectiveTimeScale(1).setEffectiveWeight(1).play();
+  if (state.activeAction && state.activeAction !== next) state.activeAction.crossFadeTo(next, fade, false);
+  state.activeAction = next; state.activeName = stateName;
+}
+
+export function updateCharacterAssetAnimations(dt, playerCharacter, playerSpeed = 0, npcCharacters = [], talkingId = null) {
+  const safeDt = Math.min(Math.max(dt, 0), 0.05);
+  if (playerCharacter) playState(playerCharacter, playerSpeed > 5.2 ? 'run' : playerSpeed > 0.15 ? 'walk' : 'idle');
+  for (const npc of npcCharacters) playState(npc, talkingId === npc.def?.person_id ? 'talk' : 'idle');
+  for (const mixer of mixers) mixer.update(safeDt);
 }
