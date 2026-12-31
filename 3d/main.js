@@ -984,20 +984,47 @@ function showTravelBar(text) {
     if (token && characterId) await api('/story/travel', { characterId, op:'cancel' });
   });
 }
+let travelStartPending = false;
 async function startTravel(taskId) {
-  const task = storyState.tasks.find(t => t.task_id === taskId);
-  if (!task || task.state === 'completed' || task.state === 'locked') { showToast('该任务当前不可赶路'); return; }
-  if (dialogueOpen) return;
-  const r = travel.plan(task, player);
-  if (!r.ok) { showToast(r.reason || '路线不可达'); return; }
-  travelId = 'travel_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+  if (travelStartPending) { showToast('正在确认赶路请求，请稍候'); return; }
+  const task = storyState?.tasks?.find(t => t.task_id === taskId);
+  if (!task || !['active','ready','available'].includes(task.state)) { showToast('该任务当前不可赶路'); return; }
+  const target = task.objective?.target;
+  if (!target || !Number.isFinite(target.x) || !Number.isFinite(target.z) ||
+      !Number.isFinite(target.radius) || target.radius <= 0) {
+    showToast('任务目标资料不完整，暂时无法规划路线'); return;
+  }
+  if (dialogueOpen || battleState) return;
+  const route = travel.plan(task, player);
+  if (!route.ok) { showToast(route.reason || '路线不可达'); return; }
+  const requestTravelId = 'travel_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+  travelId = requestTravelId;
   checkpointIndex = 0;
-  showTravelBar(`前往「${task.title}」约${r.length.toFixed(0)}米`);
-  showToast('自动赶路中，摇杆/按键可随时接管');
-  if (token && characterId) {
-    const res = await api('/story/travel', { characterId, op:'start', task_id: taskId, travel_id: travelId,
-      x: player.x, z: player.z, place_id: SCENE.place_id, path_length: Math.round(r.length) });
-    if (!res.j.ok) { travel.cancel(); travelBarEl.style.display='none'; showToast(res.j.error || '服务端拒绝赶路'); }
+  travelStartPending = true;
+  showTravelBar('正在确认路线…');
+  try {
+    if (token && characterId) {
+      const res = await api('/story/travel', { characterId, op:'start', task_id: taskId, travel_id: requestTravelId,
+        x: player.x, z: player.z, place_id: SCENE.place_id, path_length: Math.round(route.length) });
+      if (travelId !== requestTravelId) return;
+      if (!res.j?.ok) {
+        travel.cancel(); travelBarEl.style.display='none';
+        showToast(res.j?.error || '服务端未确认赶路，已停止自动移动'); return;
+      }
+    }
+    if (travelId !== requestTravelId) return;
+    // 登录角色必须先获得服务端确认，再正式开始自动移动。
+    travel.set('TRAVELING', '路线已确认');
+    showTravelBar(`前往「${task.title}」约${route.length.toFixed(0)}米`);
+    showToast('自动赶路中，摇杆/按键可随时接管');
+  } catch (err) {
+    if (travelId === requestTravelId) {
+      travel.cancel(); travelBarEl.style.display='none';
+      showToast('赶路请求异常，已停止自动移动');
+    }
+    console.error('travel start failed', err);
+  } finally {
+    if (travelId === requestTravelId) travelStartPending = false;
   }
 }
 async function interruptTravel(reason) {
