@@ -1017,8 +1017,9 @@ async function onArriveCheck() {
   travel.confirmArrived();
   travelBarEl.style.display = 'none';
   pendingArrivalTask = task.task_id;
-  promptEl.textContent = `已到达：${task.title}（点此确认交互）`;
-  promptEl.classList.add('show');
+  // 到达任务目标后立即进入世界内交互弹窗，不再要求玩家额外点击提示气泡。
+  // 弹窗关闭后仍留在原3D位置；若玩家选择稍后处理，任务状态保留，可再次靠近交互。
+  await confirmArrivalInteract();
 }
 async function confirmArrivalInteract() {
   const taskId = pendingArrivalTask; if (!taskId) return;
