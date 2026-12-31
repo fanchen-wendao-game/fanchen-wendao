@@ -937,10 +937,13 @@ function renderTasks() {
   taskListEl.querySelectorAll('.task').forEach(el =>
     el.addEventListener('click', () => startTravel(el.dataset.task)));
 }
+const taskbarEl = document.getElementById('taskbar');
+taskbarEl.classList.add('is-collapsed');
+document.getElementById('taskToggle').textContent = '展开';
 document.getElementById('taskToggle').parentElement.addEventListener('click', () => {
-  const hide = taskListEl.style.display !== 'none';
-  taskListEl.style.display = hide ? 'none' : '';
-  document.getElementById('taskToggle').textContent = hide ? '展开' : '收起';
+  const collapsed = taskbarEl.classList.toggle('is-collapsed');
+  document.getElementById('taskToggle').textContent = collapsed ? '展开' : '收起';
+  document.getElementById('taskToggle').setAttribute('aria-expanded', String(!collapsed));
 });
 function showTravelBar(text) {
   travelBarEl.style.display = 'block';
@@ -1301,7 +1304,7 @@ function loop(now){
   if(DEBUG&&(frameNo%15===0))hud.textContent=`石溪村 · ${player.x.toFixed(1)}, ${player.z.toFixed(1)} · ${player.running?'奔跑':player.moving?'行走':'站立'} · ${fps}fps`; // HUD降频，正式模式不写DOM
   if(now-lastSave>3000&&player.moving){lastSave=now;savePos();}
   frameNo++;
-  if(frameNo%30===0 && storyState && taskListEl.style.display!=='none') renderTasks();
+  if(frameNo%30===0 && storyState) renderTasks();
   if(player.moving||travel.state==='TRAVELING'||frameNo%3===0)renderer.shadowMap.needsUpdate=true;
   renderer.render(scene,camera);
   frameMs=frameMs*0.9+(performance.now()-t0)*0.1;

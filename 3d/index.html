@@ -10,11 +10,18 @@ html,body{margin:0;width:100%;height:100%;min-height:100dvh;overflow:hidden;back
 #hud{top:10px;right:10px}
 #status{bottom:10px;left:10px;max-width:56vw}
 #help{bottom:10px;right:10px;text-align:right}
-#taskbar{position:fixed;z-index:12;left:12px;top:58px;bottom:auto;width:min(270px,68vw);max-height:34vh;overflow-y:auto;overflow-x:hidden;touch-action:pan-y;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;
- color:#fff8e8;background:linear-gradient(145deg,rgba(22,39,43,.82),rgba(20,30,37,.72));backdrop-filter:blur(12px);
- border:1px solid rgba(255,232,190,.42);border-radius:16px;padding:10px 12px;font-size:12.5px;
- box-shadow:0 10px 30px rgba(10,20,24,.25)}
-#taskbar h4{margin:0 0 7px;font-size:12px;letter-spacing:.12em;color:#ffe9bd;display:flex;justify-content:space-between;cursor:pointer}
+#taskbar{position:fixed;z-index:12;left:12px;bottom:76px;top:auto;width:min(292px,72vw);max-height:42vh;overflow-y:auto;overflow-x:hidden;touch-action:pan-y;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;
+ color:#fff8e8;background:linear-gradient(145deg,rgba(22,39,43,.88),rgba(20,30,37,.80));backdrop-filter:blur(14px);
+ border:1px solid rgba(255,232,190,.48);border-radius:16px;padding:10px 12px;font-size:12.5px;
+ box-shadow:0 12px 34px rgba(10,20,24,.30);transition:width .18s ease,background .18s ease}
+#taskbar h4{margin:0 0 7px;font-size:12px;letter-spacing:.12em;color:#ffe9bd;display:flex;justify-content:space-between;cursor:pointer;user-select:none}
+#taskbar.is-collapsed{width:min(258px,68vw);max-height:none;padding:8px 11px}
+#taskbar.is-collapsed h4{margin:0}
+#taskbar.is-collapsed .task-list-label,#taskbar.is-collapsed .task:not(.task-go){display:none}
+#taskbar.is-collapsed .task-current{padding:7px 9px}
+#taskbar.is-collapsed .task-current-desc{display:none}
+#taskbar.is-collapsed .task-current-distance{font-size:10.5px}
+#taskbar.is-collapsed .task-go{padding:6px 9px;margin-top:6px}
 .task-current{padding:9px 10px;border-radius:12px;background:rgba(255,232,190,.12);border:1px solid rgba(255,217,138,.4)}
 .task-current-kicker{font-size:10px;color:#e8c98f;letter-spacing:.12em;margin-bottom:4px}
 .task-current b{font-size:14px;color:#fff3d8}
@@ -31,7 +38,7 @@ html,body{margin:0;width:100%;height:100%;min-height:100dvh;overflow:hidden;back
 #travelbar button,.choicebtn{background:linear-gradient(180deg,#8a6a42,#6e5230);color:#fff3d8;border:1px solid #b08d57;border-radius:8px;padding:4px 12px;cursor:pointer;font-size:12px}
 .choicebtn{display:block;width:100%;text-align:left;margin:6px 0;padding:9px 12px;font-size:14px;background:rgba(138,106,66,.12);color:#4a3517}
 .choicebtn:active{background:rgba(138,106,66,.3)}
-@media(max-width:640px){#taskbar{left:10px;top:54px;bottom:auto;width:min(230px,58vw);max-height:28vh;font-size:11.5px;padding:8px 10px}.task{padding:4px 5px}.task-current{padding:8px}.task-go{min-height:40px}}
+@media(max-width:640px){#taskbar{left:10px;bottom:calc(82px + env(safe-area-inset-bottom));top:auto;width:min(260px,70vw);max-height:34vh;font-size:11.5px;padding:8px 10px}#taskbar.is-collapsed{width:min(238px,66vw)}.task{padding:4px 5px}.task-current{padding:8px}.task-go{min-height:40px}}
 /* 固定右侧移动控制：上方方向键，下方摇杆；任务区独立单指滚动 */
 #joy{position:fixed;z-index:14;right:22px;bottom:calc(24px + env(safe-area-inset-bottom));left:auto;top:auto;
  width:104px;height:104px;border-radius:50%;pointer-events:auto;touch-action:none;user-select:none;
