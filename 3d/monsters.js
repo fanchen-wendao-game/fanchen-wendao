@@ -117,14 +117,20 @@ export function animateMonster(m, state, speed, dt, t) {
     const flap = moving || state === 'attack' ? Math.sin(t * 14) * 0.65 : 0.12 + Math.sin(t * 1.6) * 0.05;
     w.rotation.z += ((i ? -1 : 1) * flap - w.rotation.z) * Math.min(1, safeDt * 10);
   });
+  // 攻击采用完整的蓄势—扑击—收招循环；只改变客户端演出，不参与服务端命中或伤害计算。
+  const attackPhase = ((m.stateElapsed || 0) % 0.78) / 0.78;
+  const attackWindup = state === 'attack' && attackPhase < 0.28;
+  const attackStrike = state === 'attack' && attackPhase >= 0.28 && attackPhase < 0.62;
+  const attackRecover = state === 'attack' && attackPhase >= 0.62;
   const headPitch = state === 'forage' ? 0.55 + Math.sin(t * 1.8) * 0.18
     : state === 'alert' || state === 'detected' ? -0.28
-    : state === 'attack' ? 0.3 + Math.abs(Math.sin(t * 7)) * 0.35
+    : state === 'attack' ? (attackWindup ? -0.38 : attackStrike ? 0.62 : 0.12)
     : state === 'rest' ? 0.38 : state === 'hurt' ? -0.42 : state === 'dead' ? 0.72 : 0.02;
-  m.head.rotation.x += (headPitch - m.head.rotation.x) * Math.min(1, safeDt * 9);
+  m.head.rotation.x += (headPitch - m.head.rotation.x) * Math.min(1, safeDt * (attackStrike ? 18 : 9));
   const bob = moving ? Math.abs(Math.sin(t * freq)) * 0.07 : Math.sin(t * 1.7) * 0.02;
-  const lunge = state === 'attack' ? Math.sin(Math.min(1, (m.stateElapsed || 0) / 0.42) * Math.PI) * 0.2 : 0;
-  m.body.position.z += (lunge - m.body.position.z) * Math.min(1, safeDt * 12);
+  const strikePulse = attackStrike ? Math.sin(((attackPhase - 0.28) / 0.34) * Math.PI) : 0;
+  const lunge = state === 'attack' ? (attackWindup ? -0.045 : strikePulse * 0.24) : 0;
+  m.body.position.z += (lunge - m.body.position.z) * Math.min(1, safeDt * (attackStrike ? 20 : 12));
   if (state === 'dead') {
     m.deadT = Math.min(1, (m.deadT || 0) + safeDt * 1.35);
     m.body.rotation.z += (1.25 * m.deadT - m.body.rotation.z) * Math.min(1, safeDt * 8);
