@@ -538,32 +538,58 @@ addEventListener('keydown',e=>{keys[e.code]=true;if(e.code==='Space')e.preventDe
   if(e.code==='Escape')closeDialogue();});
 addEventListener('keyup',e=>keys[e.code]=false);
 const joy={x:0,y:0,mag:0,active:false,id:null,ox:0,oy:0};
+const dirInput={x:0,y:0};
 const joyEl=document.getElementById('joy'),knob=document.getElementById('knob');
-const JOY_R=38;
-function joyShow(x,y){ // 安全边距：摇杆不贴边不溢出
-  const cx=Math.max(58,Math.min(innerWidth*0.5-8,x)),cy=Math.max(58,Math.min(innerHeight-58,y));
-  joyEl.style.left=(cx-JOY_R-4)+'px';joyEl.style.top=(cy-JOY_R-4)+'px';joyEl.classList.add('show');}
-function joyHide(){joy.active=false;joy.id=null;joy.x=joy.y=joy.mag=0;joyEl.classList.remove('show');
-  knob.style.transform='translate(-50%,-50%)';}
-renderer.domElement.addEventListener('pointerdown',e=>{
+const JOY_R=48;
+function joyUpdate(e){
+  if(!joy.active||e.pointerId!==joy.id)return;
+  let dx=(e.clientX-joy.ox)/JOY_R,dy=(e.clientY-joy.oy)/JOY_R;
+  const l=Math.hypot(dx,dy);if(l>1){dx/=l;dy/=l;}
+  joy.x=dx;joy.y=dy;joy.mag=Math.min(1,l);
+  knob.style.transform=`translate(calc(-50% + ${dx*36}px),calc(-50% + ${dy*36}px))`;
+}
+function joyEnd(e){
+  if(!joy.active||e.pointerId!==joy.id)return;
+  joy.active=false;joy.id=null;joy.x=joy.y=joy.mag=0;
+  knob.style.transform='translate(-50%,-50%)';
+}
+joyEl.addEventListener('pointerdown',e=>{
   if(dialogueOpen)return;
-  if(e.clientX<innerWidth*0.5&&e.pointerType!=='mouse'){ // 左半屏触摸唤出摇杆
-    joy.active=true;joy.id=e.pointerId;joy.ox=e.clientX;joy.oy=e.clientY;joyShow(e.clientX,e.clientY);
-  } else drag={x:e.clientX,y:e.clientY,id:e.pointerId};
+  e.preventDefault();e.stopPropagation();joy.active=true;joy.id=e.pointerId;
+  const r=joyEl.getBoundingClientRect();joy.ox=r.left+r.width/2;joy.oy=r.top+r.height/2;
+  joyUpdate(e);joyEl.setPointerCapture?.(e.pointerId);
+});
+addEventListener('pointermove',joyUpdate);
+addEventListener('pointerup',joyEnd);addEventListener('pointercancel',joyEnd);
+const dirButtons=[...document.querySelectorAll('#directionPad button')];
+const activeDirs=new Map();
+function refreshDir(){
+  dirInput.x=0;dirInput.y=0;
+  for(const v of activeDirs.values()){dirInput.x+=v.x;dirInput.y+=v.y;}
+  const n=Math.hypot(dirInput.x,dirInput.y);if(n>1){dirInput.x/=n;dirInput.y/=n;}
+}
+dirButtons.forEach(btn=>{
+  const press=e=>{e.preventDefault();e.stopPropagation();btn.classList.add('active');
+    activeDirs.set(e.pointerId,{x:+btn.dataset.x,y:+btn.dataset.y});refreshDir();btn.setPointerCapture?.(e.pointerId);};
+  const release=e=>{activeDirs.delete(e.pointerId);btn.classList.remove('active');refreshDir();};
+  btn.addEventListener('pointerdown',press);btn.addEventListener('pointerup',release);
+  btn.addEventListener('pointercancel',release);btn.addEventListener('lostpointercapture',release);
 });
 let drag=null;
+renderer.domElement.addEventListener('pointerdown',e=>{
+  if(dialogueOpen)return;
+  if(e.pointerType==='mouse'||e.target===renderer.domElement)drag={x:e.clientX,y:e.clientY,id:e.pointerId};
+});
 addEventListener('pointermove',e=>{
-  if(joy.active&&e.pointerId===joy.id){
-    let dx=(e.clientX-joy.ox)/JOY_R,dy=(e.clientY-joy.oy)/JOY_R;
-    const l=Math.hypot(dx,dy); if(l>1){dx/=l;dy/=l;}
-    joy.x=dx;joy.y=dy;joy.mag=Math.min(1,l);
-    knob.style.transform=`translate(calc(-50% + ${dx*30}px),calc(-50% + ${dy*30}px))`;
-  } else if(drag&&e.pointerId===drag.id){
-    camYaw-=(e.clientX-drag.x)*0.005;camPitch+=(e.clientY-drag.y)*0.004;
+  if(drag&&e.pointerId===drag.id){
+    // 右滑时镜头向右转，画面跟随手指方向，不再反向
+    camYaw+=(e.clientX-drag.x)*0.005;
+    camPitch+=(e.clientY-drag.y)*0.004;
     camPitch=Math.max(-0.15,Math.min(1.15,camPitch));drag={x:e.clientX,y:e.clientY,id:e.pointerId};
-  }});
-const endPointer=e=>{if(joy.active&&e.pointerId===joy.id)joyHide();if(drag&&e.pointerId===drag.id)drag=null;};
-addEventListener('pointerup',endPointer); addEventListener('pointercancel',endPointer);
+  }
+});
+const endDrag=e=>{if(drag&&e.pointerId===drag.id)drag=null;};
+addEventListener('pointerup',endDrag);addEventListener('pointercancel',endDrag);
 addEventListener('wheel',e=>{camDist=Math.max(3.5,Math.min(16,camDist+e.deltaY*0.01));},{passive:true});
 
 // ---- NPC交互弹窗（东方幻想风格，关闭回场景；远距明示原因）----
@@ -946,8 +972,8 @@ function loop(now){
   const t0=performance.now();
   const dt=Math.min(0.05,(now-last)/1000);last=now;
   fpsN++;fpsT+=dt;if(fpsT>=0.5){fps=Math.round(fpsN/fpsT);fpsN=0;fpsT=0;}
-  const kbF=(keys.KeyW||keys.ArrowUp?1:0)-(keys.KeyS||keys.ArrowDown?1:0);
-  const kbS=(keys.KeyD||keys.ArrowRight?1:0)-(keys.KeyA||keys.ArrowLeft?1:0);
+  const kbF=(keys.KeyW||keys.ArrowUp?1:0)-(keys.KeyS||keys.ArrowDown?1:0)-dirInput.y;
+  const kbS=(keys.KeyD||keys.ArrowRight?1:0)-(keys.KeyA||keys.ArrowLeft?1:0)+dirInput.x;
   const manualMag = Math.hypot(kbF-joy.y, kbS+joy.x);
   if (!dialogueOpen && travel.state==='TRAVELING' && manualMag > 0.25) interruptTravel('手动接管');
   let input;
