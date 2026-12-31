@@ -498,6 +498,9 @@ img.choice-hero::after{content:none}
 /* A批 地图主界面：左角色/中央地图/右附近+任务栏/底部入口；手机单列抽屉式堆叠 */
 .ow-layout{grid-template-columns:280px minmax(0,1fr) 300px}
 .map-card{margin-bottom:12px}
+.three-entry-card{margin-bottom:12px;display:flex;flex-direction:column;gap:4px}
+.three-entry-card .btn{align-self:flex-start;text-decoration:none}
+@media(max-width:820px){.three-entry-card{width:100%}.three-entry-card .btn{width:100%;justify-content:center;min-height:48px}}
 .world-map{width:100%;height:auto;min-height:260px;background:radial-gradient(ellipse at 50% 40%,rgba(64,110,90,.35),rgba(14,22,38,.95) 75%);border:1px solid rgba(212,169,78,.35);border-radius:12px}
 .map-edge{stroke:rgba(212,169,78,.55);stroke-width:.45}
 .map-edge.skeleton{stroke:rgba(150,160,180,.4);stroke-dasharray:1.6 1.2}
@@ -3369,7 +3372,7 @@ function renderMain(app) {
        ${w.ambient.length ? `<div style="margin-top:6px">${w.ambient.map(e => `<span class="tag gold">${esc(e.place)}「${esc(e.name)}」${esc(e.effect)}</span>`).join('')}</div>` : '<p class="muted" style="margin:6px 0 0">此刻南境平静</p>'}
        ${c.pendingEvent ? '<p class="danger" style="margin:8px 0 0">有待处理的事件《' + esc(c.pendingEvent.title) + '》，请在事件弹窗中作出选择。</p>' : ''}
      </div>
-     ${inView ? '' : mapHtml() + goalCardHtml()}
+     ${inView ? '' : `<div class="card three-entry-card"><b class="gold">立体世界探索</b><p class="muted" style="margin:4px 0">进入石溪村 3D 场景，体验自由移动、镜头控制与 NPC 近距离交互。</p><a class="btn primary" data-enter-3d href="./3d/">进入 3D 世界 ›</a><p class="muted" style="font-size:11px;margin:6px 0 0">当前为独立 3D 探索原型，角色存档与主游戏尚未完全合并。</p></div>` + mapHtml() + goalCardHtml()}
      ${inView ? `<div class="row" style="margin-bottom:12px"><button class="btn" id="backMain">‹ 返回主世界</button>
        <span class="muted">${S.view === 'battle' ? '战斗独立界面' : '地图·世界动态独立界面'}</span></div><div id="tabBody"></div>`
      : `<div class="entry-grid" role="navigation" aria-label="功能入口">
