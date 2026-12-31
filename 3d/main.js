@@ -464,6 +464,52 @@ for(const b of SCENE.buildings){
       arrow.position.set(rackX+0.43+(a-2)*0.045,1.28,rackZ+0.18);arrow.rotation.z=(a-2)*0.025;g.add(arrow);
     }
   }
+  // 建筑身份轮廓系统：按 archetype 生成不同山墙构件、檐下装饰和屋脊端饰。
+  const archetype=b.archetype||'family';
+  const crestPalette={hunter:0x6b5139,herbalist:0x718b68,gatherer:0x8b7650,youth:0x55758b,weaver:0x9b6f62,woodworker:0x86613f,family:0x88745c,farmer:0x71804b};
+  const crestM=mat(crestPalette[archetype]||0x88745c,0.82);
+  const frontZ=b.d/2+0.17, gableY=roofY+roofH*0.62;
+  if(archetype==='hunter'||archetype==='herbalist'||archetype==='woodworker'){
+    const frameW=archetype==='herbalist'?1.45:1.12,frameH=0.72;
+    g.add(box(frameW,0.09,0.10,woodD,0,gableY,frontZ));
+    g.add(box(frameW,0.09,0.10,woodD,0,gableY+frameH,frontZ));
+    for(const x of [-frameW/2,frameW/2])g.add(box(0.09,frameH,0.10,woodD,x,gableY+frameH/2,frontZ));
+    if(archetype==='herbalist'){
+      const med=new THREE.Mesh(new THREE.OctahedronGeometry(0.23,1),crestM);
+      med.position.set(0,gableY+frameH/2,frontZ+0.08);med.scale.set(1,1.35,0.55);g.add(med);
+      for(const side of [-1,1]){
+        const leaf=new THREE.Mesh(new THREE.SphereGeometry(0.11,9,7),mat(0x718b4c,0.95));
+        leaf.position.set(side*0.36,gableY+frameH/2,frontZ+0.1);leaf.scale.set(0.55,1.5,0.5);leaf.rotation.z=side*0.45;g.add(leaf);
+      }
+    } else {
+      const cross=box(frameW*0.88,0.07,0.12,crestM,0,gableY+frameH/2,frontZ+0.08);
+      cross.rotation.z=archetype==='hunter'?0.55:0.78;g.add(cross);
+      const cross2=box(frameW*0.88,0.07,0.12,crestM,0,gableY+frameH/2,frontZ+0.08);
+      cross2.rotation.z=-cross.rotation.z;g.add(cross2);
+    }
+  } else {
+    const vent=new THREE.Mesh(archetype==='youth'?new THREE.OctahedronGeometry(0.28,0):new THREE.CircleGeometry(0.24,12),crestM);
+    vent.position.set(0,gableY+0.34,frontZ+0.06);vent.scale.y=1.25;g.add(vent);
+    if(archetype==='weaver'||archetype==='gatherer'){
+      for(const side of [-1,1]){
+        const petal=new THREE.Mesh(new THREE.SphereGeometry(0.095,8,6),crestM);
+        petal.position.set(side*0.29,gableY+0.34,frontZ+0.08);petal.scale.set(0.65,1.2,0.55);g.add(petal);
+      }
+    }
+  }
+  if(archetype==='herbalist'){
+    const gourd=new THREE.Group();gourd.position.set(0,roofY+roofH+0.30,0);
+    gourd.add(new THREE.Mesh(new THREE.SphereGeometry(0.18,10,8),crestM));
+    const neck=new THREE.Mesh(new THREE.CylinderGeometry(0.075,0.09,0.18,8),crestM);neck.position.y=0.22;gourd.add(neck);g.add(gourd);
+  } else if(archetype==='hunter'||archetype==='woodworker'){
+    for(const side of [-1,1]){
+      const fin=new THREE.Mesh(new THREE.ConeGeometry(0.15,0.42,7),crestM);
+      fin.position.set(side*(b.w/2+0.7),roofY+roofH+0.22,0);fin.rotation.z=side*-0.35;g.add(fin);
+    }
+  } else {
+    const ridgeBead=new THREE.Mesh(new THREE.SphereGeometry(0.11,8,6),crestM);
+    ridgeBead.position.set(0,roofY+roofH+0.18,0);g.add(ridgeBead);
+  }
   // 门（双扇木板纹理+门环+石台阶+门楣牌匾，入口南侧与interactables一致）
   g.add(box(1.86,2.66,0.18,woodD,0,1.62,b.d/2+0.04));
   for(const s of [-1,1]){ g.add(box(0.8,2.44,0.1,wood,s*0.41,1.58,b.d/2+0.13));
