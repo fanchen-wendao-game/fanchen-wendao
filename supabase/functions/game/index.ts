@@ -3037,6 +3037,9 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
       return { error:'该妖兽已不在此地（死亡/离开），不能重复战斗领奖' };
     if (m.current_state === 'flee')
       return { error:'该妖兽正在逃离，暂时无法交战；等待其返回或寻找其他目标' };
+    const battleReadyStates = ['rest','roam','forage','alert','detected','approach','attack','hurt','return'];
+    if (!battleReadyStates.includes(m.current_state))
+      return { error:'妖兽当前状态异常，暂不能交战；请刷新生态状态后重试' };
     const def = MONSTER_SPECIES[m.species_id];
     const dist = Math.hypot(playerPos.x - m.x, playerPos.z - m.z);
     if (dist > Math.max(def.detection_range, 14)) return { error:`距离妖兽还有 ${dist.toFixed(1)} 米，走近些再交战` };
