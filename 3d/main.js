@@ -1936,7 +1936,15 @@ async function battleAct(action) {
     // 主角动作已经播放；妖兽实际受击由服务端生态状态决定，不在此猜测妖兽身份。
   }
   if (r.j.done) {
-    battleState = null; battleEl.classList.remove('show');
+    // 终局以服务端生态状态为准，清除战斗期间的临时攻击覆盖，避免撤退/逃跑后残留攻击姿态。
+    const finishedMonster = settledBattle?.monster_id ? monsterMeshes.get(settledBattle.monster_id) : null;
+    if (finishedMonster && !['dead', 'gone'].includes(finishedMonster.data?.current_state)) {
+      finishedMonster.animOverride = null;
+      finishedMonster.animOverrideUntil = 0;
+    }
+    resetWorldInput();
+    battleState = null;
+    battleEl.classList.remove('show');
     const drops = (r.j.drops || []).filter(d => d.got).map(d => `${d.item_id}×${d.qty}`).join('、');
     const title = { victory: '战斗胜利', defeat: '不敌重伤', retreated: '成功撤退',
       beast_fled: '妖兽逃离', draw: '缠斗未决' }[r.j.outcome] || '战斗结束';
