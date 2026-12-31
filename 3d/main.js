@@ -913,6 +913,38 @@ function mergeStatic(group){
 function escapeHtml(value){
   return String(value??'').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
 }
+// 命中特效只呈现已由服务端确认的结果，不参与任何战斗数值计算。
+function spawnCombatImpact(kind, x, z){
+  const color = kind === 'artifact' ? 0x83d9ff : 0xf4d18a;
+  const group = new THREE.Group();
+  group.position.set(x, heightAt(x,z) + 0.9, z);
+  const ring = new THREE.Mesh(
+    new THREE.TorusGeometry(0.28,0.045,6,24),
+    new THREE.MeshBasicMaterial({color,transparent:true,opacity:0.9,depthWrite:false})
+  );
+  ring.rotation.x = Math.PI/2; group.add(ring);
+  const core = new THREE.Mesh(
+    new THREE.SphereGeometry(0.16,8,6),
+    new THREE.MeshBasicMaterial({color,transparent:true,opacity:0.85,depthWrite:false})
+  );
+  group.add(core); scene.add(group);
+  const started = performance.now(), duration = 520;
+  const tick = now => {
+    const p = Math.min(1,(now-started)/duration);
+    ring.scale.setScalar(0.8 + p*2.4);
+    ring.material.opacity = 0.9*(1-p);
+    core.scale.setScalar(1 + p*1.8);
+    core.material.opacity = 0.85*(1-p);
+    group.position.y += 0.001;
+    if(p < 1) requestAnimationFrame(tick);
+    else {
+      scene.remove(group);
+      ring.geometry.dispose(); ring.material.dispose();
+      core.geometry.dispose(); core.material.dispose();
+    }
+  };
+  requestAnimationFrame(tick);
+}
 function makeNpcQuestMarker(){
   const c=document.createElement('canvas');c.width=256;c.height=72;
   const ctx=c.getContext('2d');
@@ -1877,6 +1909,12 @@ async function battleAct(action) {
   }
   const afterPlayerHp = Number(settledBattle?.player?.hp);
   const afterMonsterHp = Number(settledBattle?.monster?.hp);
+  // 仅在服务端确认妖兽气血下降时显示命中反馈；未命中不生成命中特效。
+  if (Number.isFinite(beforeMonsterHp) && Number.isFinite(afterMonsterHp) &&
+      afterMonsterHp < beforeMonsterHp && settledBattle?.monster) {
+    const impactKind = action === 'artifact' ? 'artifact' : 'skill';
+    spawnCombatImpact(impactKind, settledBattle.monster.x, settledBattle.monster.z);
+  }
   if (r.j.outcome === 'defeat' || (r.j.done && r.j.outcome === 'defeat')) {
     setCharacterAssetState(playerMesh, 'death');
   } else if (Number.isFinite(beforePlayerHp) && Number.isFinite(afterPlayerHp) && afterPlayerHp < beforePlayerHp) {
