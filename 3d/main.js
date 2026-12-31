@@ -342,7 +342,8 @@ for(const b of SCENE.buildings){
       g.add(box(0.38,0.16,0.38,woodD,px,3.24,b.d/2+porchD));
       g.add(box(0.34,0.16,0.34,woodD,px,0.48,b.d/2+porchD));
     }
-    const canopy=new THREE.Mesh(gableRoof(porchW,porchD,0.62,0.34),roofM);
+    const porchRoofM=texMat(TEX.tiles,b.roof===0x6b5548?0xb99f8a:0xaebbc2,0.94);porchRoofM.side=THREE.DoubleSide;
+    const canopy=new THREE.Mesh(gableRoof(porchW,porchD,0.62,0.34),porchRoofM);
     canopy.position.set(0,3.15,b.d/2+porchD*0.52);
     canopy.scale.set(1,0.78,1.06);canopy.castShadow=canopy.receiveShadow=true;g.add(canopy);
     g.add(box(porchW+0.4,0.14,0.2,woodD,0,3.22,b.d/2+porchD+0.06));
