@@ -13,6 +13,9 @@ function findClip(clips, requested, fallbackPattern) {
 
 export async function attachCharacterAsset(character, spec, pipeline) {
   if (!spec?.url) return { status: 'not-configured' };
+  // 在异步加载前记录临时人物自身的网格；不要误隐藏随后挂载的任务标记、名称牌或场景道具。
+  const fallbackMeshes = new Set();
+  character.group.traverse(node => { if (node.isMesh) fallbackMeshes.add(node); });
   try {
     const record = await pipeline.load(spec.id || spec.url, spec.url);
     const model = clone(record.scene);
@@ -32,9 +35,7 @@ export async function attachCharacterAsset(character, spec, pipeline) {
     model.traverse(node => { if (node.isMesh) { node.castShadow = true; node.receiveShadow = true; } });
     character.group.add(model);
     // 只隐藏程序化人物原有 Mesh，不隐藏后续挂载的名称牌、任务标记等 Sprite/辅助对象。
-    character.group.traverse(node => {
-      if (node.isMesh && node !== model && !model.getObjectById(node.id)) node.visible = false;
-    });
+    for (const node of fallbackMeshes) node.visible = false;
     const animations = record.animations || [];
     let state = null;
     if (animations.length) {
