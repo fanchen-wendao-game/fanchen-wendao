@@ -1390,7 +1390,7 @@ function renderTribulationRound(tr) {
     {choice_id:'shoushi',text:'凝神稳守 · 均衡应对'}
   ];
   if (cHasTribulationArtifact()) choices.push({choice_id:'fabao',text:'催动青冥照水镜 · 消耗8点耐久'});
-  choices.push({choice_id:'dan',text:'服用回气丹 · 回复气血并减伤'});
+  if ((window.__fcCultivationCharacter?.inventory?.['回气丹'] || 0) > 0) choices.push({choice_id:'dan',text:'服用回气丹 · 回复气血并减伤'});
   openChoiceDialogue('渡劫 · 逐道应对', status, choices, async (choice) => {
     const result = await api('/tribulation', {characterId, op:'respond', respond:choice, round:(tr.round||0)+1});
     closeDialogue();
@@ -1398,6 +1398,7 @@ function renderTribulationRound(tr) {
       showToast(result.j?.error || '应对未能结算，请重新打开修炼面板');
       return;
     }
+    if (result.j.character) window.__fcCultivationCharacter = result.j.character;
     if (result.j.done) {
       if (result.j.fallen) {
         showResult('渡劫陨落', '天劫失败，角色已由服务端判定陨落。后续将进入死亡与轮回流程。');
