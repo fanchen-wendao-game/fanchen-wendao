@@ -810,9 +810,15 @@ const player={x:SCENE.spawn.x,z:SCENE.spawn.z,y:0,heading:SCENE.spawn.heading,sp
 player.y=heightAt(player.x,player.z);
 let camYaw=0,camPitch=0.42,camDist=8.5,prevHeading=player.heading;
 const keys={};
-addEventListener('keydown',e=>{keys[e.code]=true;if(e.code==='Space')e.preventDefault();
+addEventListener('keydown',e=>{
+  if(e.code==='Backquote')return;
+  if(e.code==='Space')e.preventDefault();
+  if(e.repeat && (e.code==='KeyE'||e.code==='Enter'||e.code==='Escape'))return;
+  if(e.code==='Escape'){closeDialogue();return;}
+  if(dialogueOpen || battleState){keys[e.code]=false;return;}
+  keys[e.code]=true;
   if(e.code==='KeyE'||e.code==='Enter')tryInteract();
-  if(e.code==='Escape')closeDialogue();});
+});
 addEventListener('keyup',e=>keys[e.code]=false);
 const joy={x:0,y:0,mag:0,active:false,id:null,ox:0,oy:0};
 const dirInput={x:0,y:0};
@@ -880,12 +886,20 @@ function tryInteract(){
   if(t.kind==='npc' && storyState){ const task=storyState.tasks.find(v=>['active','ready','available'].includes(v.state)&&v.objective?.target?.person_id===t.id);
     if(task){ pendingArrivalTask=task.task_id; confirmArrivalInteract(); return; } }
   const d=t.kind==='npc'?DIALOGUES[t.id]:t.dialogue;
-  dialogueOpen=true; talkingId=t.kind==='npc'?t.id:null;
+  resetWorldInput(); dialogueOpen=true; talkingId=t.kind==='npc'?t.id:null;
   document.getElementById('dlgTitle').textContent=d.title;
   document.getElementById('dlgBody').innerHTML=d.lines.map(l=>`<p>「${l}」</p>`).join('')+`<p class="note">${d.note}</p>`;
   dlgEl.classList.add('show'); promptEl.classList.remove('show');
 }
-function closeDialogue(){ if(!dialogueOpen)return; dialogueOpen=false;talkingId=null;dlgEl.classList.remove('show'); }
+function resetWorldInput(){
+  for (const k of Object.keys(keys)) keys[k]=false;
+  joy.active=false; joy.id=null; joy.x=joy.y=joy.mag=0;
+  knob.style.transform='translate(-50%,-50%)';
+  activeDirs.clear(); dirInput.x=dirInput.y=0;
+  dirButtons.forEach(btn=>btn.classList.remove('active'));
+  drag=null;
+}
+function closeDialogue(){ if(!dialogueOpen)return; dialogueOpen=false;talkingId=null;dlgEl.classList.remove('show'); resetWorldInput(); }
 document.getElementById('dlgClose').addEventListener('click',closeDialogue);
 promptEl.addEventListener('click',()=>{ if (nearestMonster && nearestMonster.data.dist < 7 && !battleState) showEncounter(nearestMonster.data); else if (pendingArrivalTask) confirmArrivalInteract(); else tryInteract(); });
 let toastTimer=0;
@@ -984,7 +998,7 @@ async function onCheckpoint() {
   if (r.j.event) { travel.interrupt('途中事件'); showRoadEvent(r.j.event); }
 }
 function openChoiceDialogue(title, bodyHtml, choices, onChoice) {
-  dialogueOpen = true;
+  resetWorldInput(); dialogueOpen = true;
   document.getElementById('dlgTitle').textContent = title;
   document.getElementById('dlgBody').innerHTML = bodyHtml +
     choices.map(c => `<button class="choicebtn" data-choice="${c.choice_id}">${c.text}</button>`).join('');
@@ -1067,7 +1081,7 @@ async function confirmArrivalInteract() {
     });
 }
 function showResult(title, text) {
-  dialogueOpen = true;
+  resetWorldInput(); dialogueOpen = true;
   document.getElementById('dlgTitle').textContent = title;
   document.getElementById('dlgBody').innerHTML = `<p>${text}</p>`;
   dlgEl.classList.add('show');
@@ -1169,6 +1183,7 @@ function hpBar(hp, max) {
 function showBattle(b) {
   if (!b) return;
   battleState = b;
+  resetWorldInput();
   battleEl.classList.add('show');
   const log = (b.log || []).slice(-4).map(l => `<div>${l.text}</div>`).join('');
   battleEl.innerHTML = `
@@ -1265,9 +1280,9 @@ function loop(now){
   const kbF=(keys.KeyW||keys.ArrowUp?1:0)-(keys.KeyS||keys.ArrowDown?1:0)-dirInput.y;
   const kbS=(keys.KeyD||keys.ArrowRight?1:0)-(keys.KeyA||keys.ArrowLeft?1:0)+dirInput.x;
   const manualMag = Math.hypot(kbF-joy.y, kbS+joy.x);
-  if (!dialogueOpen && travel.state==='TRAVELING' && manualMag > 0.25) interruptTravel('手动接管');
+  if (!dialogueOpen && !battleState && travel.state==='TRAVELING' && manualMag > 0.25) interruptTravel('手动接管');
   let input;
-  if (dialogueOpen) input = {forward:0,strafe:0,camYaw};
+  if (dialogueOpen || battleState) input = {forward:0,strafe:0,camYaw};
   else if (travel.state==='TRAVELING') {
     const st = travel.step(player, dt);
     if(st.moving){ if(!window.__stuck||Math.hypot(player.x-window.__stuck.x,player.z-window.__stuck.z)>2) window.__stuck={x:player.x,z:player.z,t:now};
