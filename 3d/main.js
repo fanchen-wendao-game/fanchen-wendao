@@ -701,7 +701,7 @@ const windMaterials=[];
   const pine3G=organicCanopy(1.12,2.35,5.4);
   const bamG=new THREE.CylinderGeometry(0.075,0.14,6.2,9,5),bamM=mat(0x6d9a5c);
   const leafG=organicCanopy(0.95,1.55,8.2,2);
-  const pines=trees.filter(t=>t.kind==='pine'),bams=trees.filter(t=>t.kind==='bamboo');
+  const pines=trees.filter(t=>t.kind==='pine'),bams=trees.filter(t=>t.kind==='bamboo'),broadleaf=trees.filter(t=>t.kind==='broadleaf');
   const dummy=new THREE.Object3D(),col=new THREE.Color();
   const mk=(geo,m,list,fn,colors)=>{const im=new THREE.InstancedMesh(geo,m,list.length);
     list.forEach((t,i)=>{fn(t);dummy.updateMatrix();im.setMatrixAt(i,dummy.matrix);
@@ -724,6 +724,15 @@ const windMaterials=[];
     [0x5d8a4c,0x6d9a54,0x527e44,0x7aa85e]);
   mk(bamG,windMaterial(0x6d9a5c),bams,t=>{dummy.position.set(t.x,heightAt(t.x,t.z)+3.1*t.s,t.z);
     dummy.scale.setScalar(t.s);dummy.rotation.set(0.04,0,0.03);});
+  // 阔叶乔木：独立于松林与竹丛，分叉树干、横向枝冠和不对称叶团，打破全图重复针叶轮廓。
+  const broadTrunkG=new THREE.CylinderGeometry(0.20,0.48,3.8,11,5),broadTrunkM=texMat(TEX.wood,0x806044);
+  const broadCrownG=organicCanopy(1.75,2.75,12.7,3),broadLeafG=organicCanopy(1.05,1.48,16.3,2);
+  mk(broadTrunkG,broadTrunkM,broadleaf,t=>{dummy.position.set(t.x,heightAt(t.x,t.z)+1.65*t.s,t.z);dummy.scale.set(t.s,t.s*1.08,t.s);dummy.rotation.set(0.035*Math.sin(t.x),t.x*0.13,0.035*Math.cos(t.z));});
+  const crownList=[];for(const t of broadleaf){crownList.push({...t,dx:0,dy:4.25,r:1.25});crownList.push({...t,dx:0.92,dy:3.95,r:0.82});crownList.push({...t,dx:-0.88,dy:4.12,r:0.88});crownList.push({...t,dx:0.18,dy:5.0,r:0.68});}
+  mk(broadCrownG,windMaterial(0xffffff),crownList,t=>{dummy.position.set(t.x+t.dx*t.s,heightAt(t.x,t.z)+t.dy*t.s,t.z+Math.sin(t.dx*2)*0.28*t.s);dummy.scale.set(t.s*t.r,t.s*t.r*0.86,t.s*t.r);dummy.rotation.set(0,t.x*0.17+t.dx,0);},[0x648d4d,0x789d55,0x557b43,0x8aa95e,0x6f914b]);
+  const branchList=[];for(const t of broadleaf)for(const side of [-1,1])branchList.push({...t,side});
+  const branchG=new THREE.CylinderGeometry(0.075,0.12,1.65,7,2),branchM=texMat(TEX.wood,0x8d6b49);
+  mk(branchG,branchM,branchList,t=>{dummy.position.set(t.x+t.side*0.56*t.s,heightAt(t.x,t.z)+3.25*t.s,t.z);dummy.scale.set(t.s,t.s,t.s);dummy.rotation.set(0,0,t.side*-0.78);});
   // 竹叶簇（每竿两簇，错落）
   const leafList=[];for(const t of bams){leafList.push({...t,dy:5.6,dx:0.3});leafList.push({...t,dy:4.6,dx:-0.35});}
   mk(leafG,windMaterial(0xffffff),leafList,t=>{dummy.position.set(t.x+t.dx*t.s,heightAt(t.x,t.z)+t.dy*t.s,t.z);
