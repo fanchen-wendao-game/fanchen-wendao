@@ -1864,6 +1864,16 @@ async function battleAct(action) {
   if (r.j.ecology) applyEcology(r.j.ecology);
   if (r.j.story) { storyState = r.j.story; renderTasks(); }
   const settledBattle = r.j.battle3d;
+  // 以服务端本回合日志驱动妖兽攻击演出；日志只决定表现，不参与命中/伤害判定。
+  const lastMonsterAction = [...(settledBattle?.log || [])].reverse()
+    .find(entry => entry?.actor === 'monster' && ['attack', 'skill'].includes(entry.action));
+  if (lastMonsterAction && settledBattle?.monster_id) {
+    const attacker = monsterMeshes.get(settledBattle.monster_id);
+    if (attacker && attacker.data?.current_state !== 'dead' && attacker.data?.current_state !== 'gone') {
+      attacker.animOverride = 'attack';
+      attacker.animOverrideUntil = performance.now() + 780;
+    }
+  }
   const afterPlayerHp = Number(settledBattle?.player?.hp);
   const afterMonsterHp = Number(settledBattle?.monster?.hp);
   if (r.j.outcome === 'defeat' || (r.j.done && r.j.outcome === 'defeat')) {
