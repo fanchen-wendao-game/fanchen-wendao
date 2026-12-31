@@ -1891,9 +1891,21 @@ async function battleAct(action) {
   if (action === 'skill') body.skillId = (storyState && window.__fcSkillId) || 'xiwen';
   // 仅在请求发出时触发动作；最终受击/死亡必须以服务端结算为准。
   if (['attack', 'skill', 'artifact'].includes(action)) setCharacterAssetState(playerMesh, 'attack');
-  const r = await api('/battle3d', body);
-  battleActionPending = false;
-  if (!r.j.ok) { showToast(r.j.error || '行动失败'); battleEl.querySelectorAll('button').forEach(btn => { btn.disabled = false; }); return; }
+  let r;
+  try {
+    r = await api('/battle3d', body);
+  } catch (error) {
+    showToast('战斗请求异常，已解除操作锁，请检查网络后重试');
+    return;
+  } finally {
+    // 无论请求正常返回还是意外抛错，都必须解除前端操作锁。
+    battleActionPending = false;
+    battleEl.querySelectorAll('button').forEach(btn => { btn.disabled = false; });
+  }
+  if (!r?.j?.ok) {
+    showToast(r?.j?.error || '战斗请求未成功，状态未更新');
+    return;
+  }
   if (r.j.ecology) applyEcology(r.j.ecology);
   if (r.j.story) { storyState = r.j.story; renderTasks(); }
   const settledBattle = r.j.battle3d;
