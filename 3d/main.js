@@ -1027,7 +1027,10 @@ async function confirmArrivalInteract() {
   if (taskId === 'task_main_ahe_herb') {
     openChoiceDialogue('阿禾 · 溪湾边',
       '<p>「你来啦？」阿禾把篮子往身后挪了挪，草叶上还沾着水珠，「这篮青草要送去药师堂，可沉了。」</p>',
-      storyMeta.aheChoices, async (choiceId) => {
+      (storyMeta?.aheChoices?.length ? storyMeta.aheChoices : [
+        { choice_id:'help', text:'帮她把药草送去药师堂' },
+        { choice_id:'decline', text:'婉言谢绝' }
+      ]), async (choiceId) => {
         if (token && characterId) {
           const r = await api('/story/interact', { characterId, task_id: taskId, choice_id: choiceId,
             x: player.x, z: player.z, place_id: SCENE.place_id, requestId: 'ahe_' + characterId });
@@ -1041,20 +1044,26 @@ async function confirmArrivalInteract() {
       });
     return;
   }
-  const task = storyState.tasks.find(t => t.task_id === taskId);
-  openChoiceDialogue(task.title, `<p>${task.summary}</p>`,
-    [{ choice_id:'confirm', text:'把事情说清' }, { choice_id:'later', text:'先不说，稍后再来' }],
+  const task = storyState?.tasks?.find(t => t.task_id === taskId) || null;
+  const taskTitle = task?.title || '任务交互';
+  const taskSummary = task?.summary || '你已抵达目标地点。当前为游客演示，登录并创建角色后可体验完整任务结算。';
+  openChoiceDialogue(taskTitle, `<p>${taskSummary}</p>`,
+    [{ choice_id:'confirm', text: task ? '把事情说清' : '继续体验' }, { choice_id:'later', text:'稍后再处理' }],
     async (choiceId) => {
       closeDialogue();
       if (choiceId === 'later') { showToast('任务进度保留，点任务可再次赶来'); return; }
       if (token && characterId) {
         const r = await api('/story/interact', { characterId, task_id: taskId,
           x: player.x, z: player.z, place_id: SCENE.place_id, requestId: 'task_' + taskId + '_' + characterId });
-        if (r.j.ok) { showResult(task.title, r.j.immediate_text); storyState = r.j.story; }
+        if (r.j.ok) { showResult(taskTitle, r.j.immediate_text); storyState = r.j.story; }
         else showToast(r.j.error || '交互失败');
-      } else { showResult(task.title + '（游客演示）', '已完成本地演示，登录后写入存档。');
-        task.state = 'completed'; }
-      renderTasks();
+      } else {
+        showResult(taskTitle + '（游客演示）', task
+          ? '已完成本地演示，登录后写入存档。'
+          : '这是世界内交互演示。注册并登录后，任务选择、结算与进度将写入独立角色存档。');
+        if (task) task.state = 'completed';
+      }
+      if (storyState) renderTasks();
     });
 }
 function showResult(title, text) {
