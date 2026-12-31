@@ -558,7 +558,7 @@ function renderTasks() {
   if (!storyState) return;
   const show = storyState.tasks.filter(t => t.state !== 'locked');
   const current = show.find(t => ['active','ready','available'].includes(t.state) && t.state !== 'completed');
-  taskListEl.innerHTML = (current ? `<div class="task-current"><div class="task-current-kicker">当前指引 · ${CAT[current.category]||'探索'}</div><b>${current.title}</b><div class="task-current-desc">${current.objective.text}</div><div class="task-current-distance">距离目标约 ${Math.hypot(player.x-current.objective.target.x,player.z-current.objective.target.z).toFixed(0)} 米</div><button class="task-go" data-task="${current.task_id}" type="button">前往任务地点 ›</button></div>` : '') + `<div class="task-list-label">任务记录</div>` + show.map(t => {
+  taskListEl.innerHTML = (current ? `<div class="task-current"><div class="task-current-kicker">当前指引 · ${CAT[current.category]||'探索'}</div><b>${current.title}</b><div class="task-current-desc">${current.objective.text}</div><div class="task-current-distance">距离目标约 ${Math.hypot(player.x-current.objective.target.x,player.z-current.objective.target.z).toFixed(0)} 米</div><button class="task task-go" data-task="${current.task_id}" type="button">前往任务地点 ›</button></div>` : '') + `<div class="task-list-label">任务记录</div>` + show.map(t => {
     const done = t.state === 'completed';
     const dist = Math.hypot(player.x - t.objective.target.x, player.z - t.objective.target.z);
     return `<div class="task ${done?'done':''}" data-task="${t.task_id}">
