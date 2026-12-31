@@ -1051,9 +1051,15 @@ async function confirmArrivalInteract() {
           closeDialogue();
           if (r.j.ok) { showResult('阿禾', r.j.immediate_text); storyState = r.j.story; }
           else showToast(r.j.error || '交互失败');
-        } else { closeDialogue(); showResult('阿禾（游客演示，不存档）', '选择已记录在本地演示中，登录后选择才会写入存档并产生后续影响。');
-          storyState.tasks.find(t=>t.task_id===taskId).state='completed';
-          storyState.tasks.find(t=>t.task_id==='task_main_yaoshi_report').state='available'; }
+        } else {
+          closeDialogue();
+          showResult('阿禾（游客演示，不存档）', '选择已记录在本地演示中，登录后选择才会写入存档并产生后续影响。');
+          // 游客演示只推进本地存在的任务；缺少后续任务数据时不崩溃、不伪造任务。
+          const guestTask = storyState?.tasks?.find(t => t.task_id === taskId);
+          if (guestTask) guestTask.state = 'completed';
+          const nextTask = storyState?.tasks?.find(t => t.task_id === 'task_main_yaoshi_report');
+          if (nextTask && nextTask.state === 'locked') nextTask.state = 'available';
+        }
         renderTasks();
       });
     return;
