@@ -177,10 +177,36 @@ let waterMesh;
       x.lineWidth=1+rnd()*2;const wy=rnd()*s;x.beginPath();x.moveTo(rnd()*s*0.5,wy);
       x.quadraticCurveTo(s*0.5,wy+4-rnd()*8,s*(0.55+rnd()*0.45),wy);x.stroke();}
     x.globalAlpha=1;},1,16);
-  waterMesh=new THREE.Mesh(new THREE.PlaneGeometry(SCENE.river.halfWidth*2,170,1,60),
-    new THREE.MeshStandardMaterial({map:waterTex,color:0x9fc8d4,transparent:true,opacity:0.82,roughness:0.14,metalness:0.08}));
-  waterMesh.rotation.x=-Math.PI/2; waterMesh.position.set(SCENE.river.x,-1.15,0); scene.add(waterMesh);
-  waterMesh.userData.tex=waterTex;
+  const waterGeo=new THREE.PlaneGeometry(SCENE.river.halfWidth*2,170,48,120);
+  const waterMat=new THREE.ShaderMaterial({
+    transparent:true,depthWrite:false,side:THREE.DoubleSide,toneMapped:false,
+    uniforms:{uTime:{value:0},uDeep:{value:new THREE.Color(0x397d91)},uShallow:{value:new THREE.Color(0x8bc2c9)},uFoam:{value:new THREE.Color(0xd7ece0)}},
+    vertexShader:`uniform float uTime; varying vec2 vUv; varying float vWave;
+      void main(){
+        vUv=uv;
+        vec3 p=position;
+        float a=sin(p.x*1.45+p.y*0.24+uTime*1.15);
+        float b=sin(p.x*2.7-p.y*0.13-uTime*0.82);
+        float c=sin(p.y*1.05+uTime*0.55);
+        p.z+=a*0.035+b*0.012+c*0.018;
+        vWave=(a+b*0.45+c*0.3)*0.5+0.5;
+        gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.0);
+      }`,
+    fragmentShader:`uniform float uTime; uniform vec3 uDeep; uniform vec3 uShallow; uniform vec3 uFoam;
+      varying vec2 vUv; varying float vWave;
+      void main(){
+        float bands=sin(vUv.y*210.0+sin(vUv.x*26.0+uTime*0.35)*2.4-uTime*1.7);
+        float glint=smoothstep(0.72,0.98,bands)*0.24;
+        float ripple=smoothstep(0.35,0.95,vWave);
+        vec3 col=mix(uDeep,uShallow,0.28+ripple*0.48);
+        col=mix(col,uFoam,glint);
+        float edge=0.86+0.10*sin(vUv.y*18.0+uTime*0.4);
+        gl_FragColor=vec4(col,edge);
+      }`
+  });
+  waterMesh=new THREE.Mesh(waterGeo,waterMat);
+  waterMesh.rotation.x=-Math.PI/2;waterMesh.position.set(SCENE.river.x,-1.15,0);scene.add(waterMesh);
+  waterMesh.userData.tex=waterTex;waterMesh.userData.shader=waterMat;
   // 岸边石块与草丛（自然过渡）
   for(let i=0;i<46;i++){const side=i%2?1:-1,z=-72+rnd()*144;
     if(z>12&&z<32)continue;
@@ -1011,7 +1037,8 @@ function loop(now){
   } else if(!dialogueOpen){ const st=interactionState(player);
     if(st.canInteract){promptEl.textContent=`💬 ${st.prompt}（点此或按E）`;promptEl.classList.add('show');}
     else promptEl.classList.remove('show'); }
-  waterMesh.position.y=-1.15+Math.sin(now/1400)*0.05;
+  waterMesh.position.y=-1.15+Math.sin(now/1400)*0.025;
+  if(waterMesh.userData.shader)waterMesh.userData.shader.uniforms.uTime.value=now/1000;
   if(waterMesh.userData.tex)waterMesh.userData.tex.offset.y=(now/26000)%1; // 水纹缓流
   const cp=cameraPos(player,camYaw,camPitch,camDist);
   camera.position.set(cp.x,cp.y,cp.z);
