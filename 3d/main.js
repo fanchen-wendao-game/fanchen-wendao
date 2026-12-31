@@ -464,6 +464,52 @@ for(const b of SCENE.buildings){
       arrow.position.set(rackX+0.43+(a-2)*0.045,1.28,rackZ+0.18);arrow.rotation.z=(a-2)*0.025;g.add(arrow);
     }
   }
+  // 住户职业生活设施：把身份差异落到院落用途，不只依赖屋顶颜色和门头符号。
+  const yardSide=b.w/2+1.05, yardFront=b.d/2+1.0;
+  if(archetype==='gatherer'){
+    // 采药人：竹编背篓、药草晾席与小药圃。
+    for(let n=0;n<2;n++){
+      const basket=new THREE.Mesh(new THREE.CylinderGeometry(0.26,0.18,0.62,9,1,true),texMat(TEX.wood,0x98764b));
+      basket.position.set(yardSide+0.18,0.38,-0.65+n*0.72);basket.rotation.z=-0.12;g.add(basket);
+      for(let k=0;k<4;k++){const herb=new THREE.Mesh(new THREE.SphereGeometry(0.10,7,6),mat([0x64884c,0x819b54,0x9b8750][k%3]));herb.scale.set(0.55,1.7,0.55);herb.position.set(yardSide+0.18+(k-1.5)*0.12,0.78,-0.65+n*0.72);g.add(herb);}
+    }
+    const matG=new THREE.Mesh(new THREE.BoxGeometry(2.1,0.08,1.35),texMat(TEX.wood,0xa78b63));matG.position.set(-yardSide,0.06,yardFront);g.add(matG);
+    for(let n=0;n<7;n++){const leaf=new THREE.Mesh(new THREE.SphereGeometry(0.13,7,6),mat(n%2?0x789b50:0x5f8548));leaf.scale.set(0.55,1.7,0.65);leaf.position.set(-yardSide-0.75+(n%4)*0.48,0.22,yardFront-0.35+Math.floor(n/4)*0.55);g.add(leaf);}
+  } else if(archetype==='youth'){
+    // 少年住户：练习木桩、木剑和磨损的练习垫。
+    const post=new THREE.Mesh(new THREE.CylinderGeometry(0.17,0.22,1.75,9),woodD);post.position.set(yardSide,0.9,-0.45);g.add(post);
+    for(const y of [0.55,1.0,1.45]){const wrap=box(0.46,0.10,0.42,mat(0x9b805e),yardSide,y,-0.45);g.add(wrap);}
+    const sword=box(0.09,1.35,0.12,woodD,-yardSide,0.72,yardFront);sword.rotation.z=-0.16;g.add(sword);
+    const guard=box(0.55,0.09,0.16,mat(0x9a8054),-yardSide,0.92,yardFront);guard.rotation.z=-0.16;g.add(guard);
+    const matG=new THREE.Mesh(new THREE.CylinderGeometry(0.9,0.9,0.035,16),mat(0x887c63));matG.scale.set(1,1,0.72);matG.position.set(yardSide,0.025,1.05);g.add(matG);
+  } else if(archetype==='weaver'){
+    // 织工：小型木织机、经线与布卷。
+    const loomX=yardSide,loomZ=-0.25;
+    for(const x of [-0.62,0.62])g.add(box(0.12,1.8,0.14,woodD,loomX+x,0.9,loomZ));
+    for(const y of [0.18,1.52])g.add(box(1.42,0.12,0.16,wood,loomX,y,loomZ));
+    for(let n=0;n<9;n++)g.add(box(0.035,1.18,0.035,mat(n%3===0?0x9a6b54:0xc2a879),loomX-0.48+n*0.12,0.86,loomZ+0.10));
+    const cloth=box(0.82,0.72,0.055,mat(0xb78c78),-yardSide,0.82,yardFront);g.add(cloth);
+    for(let n=0;n<3;n++){const roll=new THREE.Mesh(new THREE.CylinderGeometry(0.13,0.13,0.58,10),mat([0x8a6e91,0xb58b71,0x6e8c83][n]));roll.rotation.z=Math.PI/2;roll.position.set(-yardSide+n*0.2,0.2,yardFront+0.28);g.add(roll);}
+  } else if(archetype==='woodworker'){
+    // 木匠：厚重工作台、木料与未完成木轮。
+    g.add(box(1.8,0.18,0.95,wood, yardSide,0.92,-0.2));
+    for(const x of [-0.72,0.72])for(const z of [-0.32,0.32])g.add(box(0.13,0.82,0.13,woodD,yardSide+x,0.42,-0.2+z));
+    for(let n=0;n<4;n++){const plank=box(1.65,0.12,0.18,texMat(TEX.wood,0xa17c52),-yardSide,0.22+n*0.16,yardFront-0.5+n*0.08);plank.rotation.y=(n-1.5)*0.05;g.add(plank);}
+    const wheel=new THREE.Mesh(new THREE.TorusGeometry(0.52,0.065,8,20),woodD);wheel.position.set(-yardSide,0.8,yardFront+0.35);wheel.rotation.y=Math.PI/2;g.add(wheel);
+    const hub=new THREE.Mesh(new THREE.CylinderGeometry(0.12,0.12,0.22,9),wood);hub.rotation.x=Math.PI/2;hub.position.copy(wheel.position);g.add(hub);
+  } else if(archetype==='farmer'){
+    // 农户：谷物筐、木耙与成捆秸秆。
+    for(let n=0;n<3;n++){const sack=new THREE.Mesh(new THREE.CylinderGeometry(0.32,0.25,0.55,9),texMat(TEX.wood,0xb59a6a));sack.position.set(yardSide,0.3,-0.65+n*0.65);sack.rotation.z=(n-1)*0.12;g.add(sack);}
+    const rake=box(0.10,1.65,0.10,woodD,-yardSide,0.82,yardFront);rake.rotation.z=-0.18;g.add(rake);
+    const head=box(0.95,0.12,0.13,wood,-yardSide,1.28,yardFront);head.rotation.z=-0.18;g.add(head);
+    for(let n=0;n<5;n++){const straw=box(1.0,0.12,0.18,mat(0xb69a5d),yardSide,0.18+n*0.12,yardFront+0.3+(n%2)*0.12);straw.rotation.y=(n-2)*0.08;g.add(straw);}
+  } else if(archetype==='family'){
+    // 普通住户：柴垛、陶缸和生活晾绳。
+    for(let n=0;n<5;n++){const log=new THREE.Mesh(new THREE.CylinderGeometry(0.10,0.12,1.05,7),texMat(TEX.wood,0x98734e));log.rotation.z=Math.PI/2;log.position.set(yardSide,0.18+n*0.13,-0.55+(n%2)*0.16);g.add(log);}
+    for(let n=0;n<2;n++){const jar=new THREE.Mesh(new THREE.CylinderGeometry(0.24,0.29,0.58,11),mat(0x8e7860));jar.position.set(-yardSide+n*0.62,0.3,yardFront);g.add(jar);}
+    const line=new THREE.Mesh(new THREE.CylinderGeometry(0.025,0.025,2.2,6),woodD);line.rotation.z=Math.PI/2;line.position.set(0,2.2,yardFront+0.7);g.add(line);
+    for(let n=0;n<3;n++){const cloth=box(0.42,0.58,0.035,mat([0xb8a58a,0x8e9c91,0xb68c7d][n]),-0.58+n*0.58,1.88,yardFront+0.7);g.add(cloth);}
+  }
   // 建筑身份轮廓系统：按 archetype 生成不同山墙构件、檐下装饰和屋脊端饰。
   const archetype=b.archetype||'family';
   const crestPalette={hunter:0x6b5139,herbalist:0x718b68,gatherer:0x8b7650,youth:0x55758b,weaver:0x9b6f62,woodworker:0x86613f,family:0x88745c,farmer:0x71804b};
