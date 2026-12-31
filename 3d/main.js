@@ -1119,22 +1119,49 @@ function showRoadEvent(ev) {
     }
   });
 }
+let arrivalPending = false;
 async function onArriveCheck() {
-  const task = travel.task; if (!task) return;
-  // 转向目标
-  player.heading = Math.atan2(task.objective.target.x - player.x, task.objective.target.z - player.z);
-  if (token && characterId) {
-    const r = await api('/story/travel', { characterId, op:'arrive', task_id: task.task_id,
-      x: +player.x.toFixed(2), z: +player.z.toFixed(2), place_id: SCENE.place_id });
-    if (!r.j.ok) { showToast(r.j.error || '到达校验未通过'); travel.set('PAUSED','到达校验未通过'); return; }
-    storyState = r.j.story; renderTasks();
+  if (arrivalPending) return;
+  const task = travel.task;
+  if (!task || dialogueOpen || battleState) return;
+  const currentTravelId = travelId;
+  const currentCharacterId = characterId;
+  arrivalPending = true;
+  travel.set('ARRIVAL_CHECK', '等待服务端确认抵达');
+  travelBarEl.style.display = 'block';
+  travelBarEl.textContent = '已抵达目标，正在确认…';
+  try {
+    player.heading = Math.atan2(task.objective.target.x - player.x, task.objective.target.z - player.z);
+    if (token && currentCharacterId) {
+      const r = await api('/story/travel', { characterId: currentCharacterId, op:'arrive',
+        travel_id: currentTravelId, task_id: task.task_id,
+        x: +player.x.toFixed(2), z: +player.z.toFixed(2), place_id: SCENE.place_id });
+      // 忽略切换角色/重新赶路后才返回的旧响应。
+      if (travelId !== currentTravelId || characterId !== currentCharacterId) return;
+      if (!r.j?.ok || !Array.isArray(r.j?.story?.tasks)) {
+        travel.set('PAUSED', '到达校验未通过');
+        showTravelBar('到达未获确认，可重新点击任务尝试');
+        showToast(r.j?.error || '服务端未返回有效任务状态，未进入交互');
+        return;
+      }
+      storyState = r.j.story;
+      renderTasks();
+    }
+    if (travelId !== currentTravelId || characterId !== currentCharacterId) return;
+    travel.confirmArrived();
+    travelBarEl.style.display = 'none';
+    pendingArrivalTask = task.task_id;
+    await confirmArrivalInteract();
+  } catch (err) {
+    if (travelId === currentTravelId && characterId === currentCharacterId) {
+      travel.set('PAUSED', '到达请求异常');
+      showTravelBar('到达确认失败，可重新点击任务尝试');
+      showToast('到达确认请求异常，未进入任务交互');
+    }
+    console.error('travel arrival failed', err);
+  } finally {
+    arrivalPending = false;
   }
-  travel.confirmArrived();
-  travelBarEl.style.display = 'none';
-  pendingArrivalTask = task.task_id;
-  // 到达任务目标后立即进入世界内交互弹窗，不再要求玩家额外点击提示气泡。
-  // 弹窗关闭后仍留在原3D位置；若玩家选择稍后处理，任务状态保留，可再次靠近交互。
-  await confirmArrivalInteract();
 }
 async function confirmArrivalInteract() {
   const taskId = pendingArrivalTask; if (!taskId) return;
