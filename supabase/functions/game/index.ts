@@ -3615,12 +3615,15 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
       if (pos.error) return send(ctx, 400, { error:pos.error });
       const e = ensureEcology(c);
       const now = Date.now();
+      // 生态移动时间只由服务端时钟决定，不能让客户端反复提交 dt=2 加速妖兽；
+      // 首次进入以1秒初始化，长时间离线最多补算2秒，客户端 dt 仅为兼容字段不参与权威结算。
+      const elapsedSeconds = e.lastTickMs ? Math.max(0, (now - e.lastTickMs) / 1000) : 1;
+      const movementWindow = Math.max(0.2, elapsedSeconds);
       if (e.lastPlayerPos && e.lastTickMs) {
-        const elapsed = Math.max(0.2, (now - e.lastTickMs) / 1000);
         const moved = Math.hypot(pos.x - e.lastPlayerPos.x, pos.z - e.lastPlayerPos.z);
-        if (moved > 14 * elapsed + 6) return send(ctx, 400, { error:'位移异常（疑似瞬移），生态步进拒绝' });
+        if (moved > 14 * movementWindow + 6) return send(ctx, 400, { error:'位移异常（疑似瞬移），生态步进拒绝' });
       }
-      const stepDt = Math.max(0, Math.min(2, Number(dt) || 1));
+      const stepDt = Math.min(2, elapsedSeconds);
       const events = ecologyStep(c, pos, stepDt);
       e.lastPlayerPos = pos; e.lastTickMs = now;
       c.pos = { place_id:'site_shixi', x:pos.x, z:pos.z, heading:c.pos?.heading || 0 };
