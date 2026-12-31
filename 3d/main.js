@@ -489,6 +489,16 @@ for(const b of SCENE.buildings){
     for(const gx of [-0.28,0,0.28])g.add(box(0.055,1.1,0.15,woodD,dx+gx,b.h*0.42,sz*(b.d/2+0.07)));
     for(const gy of [-0.28,0.28])g.add(box(1.1,0.055,0.15,woodD,dx,b.h*0.42+gy,sz*(b.d/2+0.07)));
     g.add(box(1.44,0.12,0.3,woodD,dx,b.h*0.42+0.72,sz*(b.d/2+0.12))); // 窗楣
+    // 外挑窗台、承托牛腿与雨檐：给窗户增加真实厚度和投影层次。
+    g.add(box(1.52,0.16,0.42,stoneM,dx,b.h*0.42-0.72,sz*(b.d/2+0.16)));
+    for(const bx of [-0.48,0.48]){
+      const support=box(0.14,0.32,0.24,woodD,dx+bx,b.h*0.42-0.88,sz*(b.d/2+0.18));
+      support.rotation.z=bx<0?-0.18:0.18;g.add(support);
+    }
+    const hood=box(1.58,0.12,0.62,woodD,dx,b.h*0.42+0.84,sz*(b.d/2+0.22));
+    hood.rotation.x=sz*0.08;g.add(hood);
+    // 窗格内增加细分横档，避免远看成为单一发光方块。
+    for(const gy of [-0.12,0.12])g.add(box(1.08,0.035,0.17,woodD,dx,b.h*0.42+gy,sz*(b.d/2+0.08)));
   }
   // 生活痕迹：柴堆/陶罐/竹筐（贴墙摆放，不挡入口与碰撞外扩）
   const side=b.id.length%2?1:-1;
