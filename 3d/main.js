@@ -1039,6 +1039,7 @@ async function loadStory() {
   // 每次重新读取前先清空旧角色状态，避免切换账号/角色时短暂显示上一个存档。
   storyState = null;
   if (characterStage === 'dead') { taskListEl.innerHTML = '<div class="task-list-label">此世已终结，请完成轮回后再继续。</div>'; taskListEl.style.display='block'; return; }
+  if (characterStage === 'childhood') { storyState=null; taskListEl.innerHTML = '<div class="task-list-label">童年剧情进行中，完成三幕后开启正式任务。</div>'; taskListEl.style.display='block'; return; }
   const m = await api('/story/meta');
   if (!Array.isArray(m.j?.tasks)) {
     storyMeta = null;
@@ -1521,7 +1522,7 @@ async function openReincarnationPanel(characterSnapshot) {
     const origins=data.j?.origins;
     if(!Array.isArray(origins)||!origins.length){showToast(data.j?.error||'轮回出身资料读取失败');return;}
     const history=Array.isArray(c.pastLives)?c.pastLives:[];
-    const historyHtml=history.length?'<p>前世记录：'+history.map(v=>escapeHtml('第'+v.lifeNumber+'世 · '+v.originName+' · '+(v.death?.realm||'境界未知'))).join('；')+'</p>':'<p>这是当前角色的第一世。</p>';
+    const historyHtml=(history.length?'<p>前世记录：'+history.map(v=>escapeHtml('第'+v.lifeNumber+'世 · '+v.originName+' · '+(v.death?.realm||'境界未知'))).join('；')+'</p>':'<p>这是当前角色的第一世。</p>')+(c.opportunityClue?'<p>前世遗留机缘：'+escapeHtml(c.opportunityClue)+'。它不会直接带来修为或装备，只可能在今世首次探索时带来一次微弱机缘。</p>':'');
     // 当前客户端只有石溪村 site_shixi 场景包；其他出身地尚无对应3D场景，不能把角色伪装传送到石溪村。
     const playableOrigins=origins.filter(o=>o.location==='石溪村');
     const lockedOrigins=origins.filter(o=>o.location!=='石溪村');
@@ -1538,6 +1539,9 @@ async function openReincarnationPanel(characterSnapshot) {
       window.__fcReincarnatedOrigin=originId;
       localStorage.setItem('fc_char',String(next.id||characterId));
       player.x=SCENE.spawn.x;player.z=SCENE.spawn.z;player.heading=SCENE.spawn.heading;player.y=heightAt(player.x,player.z);
+      const posSaved=await api('/position',{characterId,place_id:SCENE.place_id,x:SCENE.spawn.x,z:SCENE.spawn.z,heading:SCENE.spawn.heading});
+      if(!posSaved.j?.ok){closeDialogue();showToast(posSaved.j?.error||'新一世位置保存失败，请刷新后重试');return;}
+      if(next.opportunity?.rareBonusAvailable)showToast('前世机缘已留下微弱线索：今世首次探索的稀有发现概率额外提高2个百分点，仅此一次，不保证获得。');
       closeDialogue();
       showChildhoodSequence(chosen,0);
     });
