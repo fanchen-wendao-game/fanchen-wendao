@@ -142,7 +142,21 @@ function finalizeBlobShadows(){
     g.setAttribute('position',new THREE.Float32BufferAttribute(posArr,3));g.computeVertexNormals();
     const m=new THREE.Mesh(g,new THREE.MeshBasicMaterial({color,side:THREE.DoubleSide}));
     scene.add(m);};
-  ridge(320,20,34,0x8fb0c2,991); ridge(235,9,18,0x7fa08c,517);
+  // 三层远景山脊：远层低对比、中层青灰、近层林线，增强山谷空间尺度。
+  ridge(390,30,42,0xa9c2ce,1731);
+  ridge(320,20,34,0x8fb0c2,991);
+  ridge(235,9,18,0x7fa08c,517);
+  // 山谷薄雾：沿远景分布的低透明软雾，不遮挡可玩区域。
+  for(let i=0;i<9;i++){
+    const a=(i/9)*Math.PI*2+0.18,d=178+(i%3)*24;
+    const mist=new THREE.Sprite(new THREE.SpriteMaterial({
+      map:cloudTex,color:0xe6f0ec,transparent:true,opacity:0.16+(i%3)*0.025,
+      depthWrite:false,fog:false
+    }));
+    mist.position.set(Math.cos(a)*d,12+(i%3)*3,Math.sin(a)*d);
+    mist.scale.set(76+(i%2)*28,18+(i%3)*4,1);
+    scene.add(mist);
+  }
 }
 const box=(w,h,d,m,x=0,y=0,z=0)=>{const o=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),m);o.position.set(x,y,z);o.castShadow=o.receiveShadow=true;return o;};
 
