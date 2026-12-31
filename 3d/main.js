@@ -955,16 +955,41 @@ async function loadStory() {
 function renderTasks() {
   if (!storyState || !Array.isArray(storyState.tasks)) return;
   const show = storyState.tasks.filter(t => t && t.state !== 'locked');
-  const current = show.find(t => ['active','ready','available'].includes(t.state) && t.state !== 'completed' && t.objective?.target);
-  taskListEl.innerHTML = (current ? `<div class="task-current"><div class="task-current-kicker">当前指引 · ${CAT[current.category]||'探索'}</div><b>${current.title||'当前任务'}</b><div class="task-current-desc">${current.objective.text||'前往目标地点'}</div><div class="task-current-distance">距离目标约 ${Math.hypot(player.x-current.objective.target.x,player.z-current.objective.target.z).toFixed(0)} 米</div><button class="task task-go" data-task="${current.task_id}" type="button">前往任务地点 ›</button></div>` : '') + `<div class="task-list-label">任务记录</div>` + show.map(t => {
+  // 主线优先于支线与委托；同类型优先处理已激活/待交付任务。
+  const categoryRank = { mainline:0, side:1, commission:2 };
+  const stateRank = { ready:0, active:1, available:2 };
+  const actionable = show.filter(t =>
+    ['active','ready','available'].includes(t.state) &&
+    Number.isFinite(t.objective?.target?.x) &&
+    Number.isFinite(t.objective?.target?.z) &&
+    Number.isFinite(t.objective?.target?.radius) &&
+    t.objective.target.radius > 0
+  );
+  actionable.sort((a,b) =>
+    (categoryRank[a.category] ?? 9) - (categoryRank[b.category] ?? 9) ||
+    (stateRank[a.state] ?? 9) - (stateRank[b.state] ?? 9)
+  );
+  const current = actionable[0] || null;
+  const taskRows = show.map(t => {
     const done = t.state === 'completed';
     const target = t.objective?.target;
-    const dist = target ? Math.hypot(player.x - target.x, player.z - target.z) : null;
-    const description = done ? '已完成' : (t.objective?.text || '目标资料暂缺') + (dist===null ? '' : ` · 约${dist.toFixed(0)}米`);
+    const validTarget = Number.isFinite(target?.x) && Number.isFinite(target?.z);
+    const dist = validTarget ? Math.hypot(player.x - target.x, player.z - target.z) : null;
+    const stateLabel = done ? '已完成' :
+      t.state === 'ready' ? '待交付' :
+      t.state === 'active' ? '进行中' :
+      t.state === 'available' ? '可接取' : '暂不可用';
+    const description = done ? '已完成' :
+      (t.objective?.text || t.summary || '目标资料暂缺') +
+      (dist === null ? '' : ` · 约${dist.toFixed(0)}米`);
     return `<div class="task ${done?'done':''}" data-task="${t.task_id}">
-      <span class="cat">${CAT[t.category]||t.category||'探索'}</span><b>${t.title||'未命名任务'}</b>${done?' ✓':''}
+      <span class="cat">${CAT[t.category]||t.category||'探索'} · ${stateLabel}</span><b>${t.title||'未命名任务'}</b>${done?' ✓':''}
       <div class="obj">${description}</div></div>`;
-  }).join('') || (current ? '' : '暂无任务');
+  }).join('');
+  taskListEl.innerHTML = (current
+    ? `<div class="task-current"><div class="task-current-kicker">当前指引 · ${CAT[current.category]||'探索'}</div><b>${current.title||'当前任务'}</b><div class="task-current-desc">${current.objective.text||'前往目标地点'}</div><div class="task-current-distance">距离目标约 ${Math.hypot(player.x-current.objective.target.x,player.z-current.objective.target.z).toFixed(0)} 米</div><button class="task task-go" data-task="${current.task_id}" type="button">前往任务地点 ›</button></div>`
+    : '<div class="task-current"><b>当前没有可前往的任务</b><div class="task-current-desc">可继续探索附近人物与场景，等待新的任务指引。</div></div>') +
+    '<div class="task-list-label">任务记录</div>' + (taskRows || '暂无任务');
   taskListEl.querySelectorAll('.task[data-task]').forEach(el =>
     el.addEventListener('click', () => startTravel(el.dataset.task)));
 }
