@@ -1035,13 +1035,42 @@ async function interruptTravel(reason) {
   showTravelBar('已接管控制，点任务可重新赶路');
   if (token && characterId) await api('/story/travel', { characterId, op:'pause' });
 }
+let checkpointPending = false;
 async function onCheckpoint() {
+  if (checkpointPending) return;
   travel.checkpointDone();
   if (!token || !characterId) return; // 游客不触发服务端事件
-  checkpointIndex++;
-  const r = await api('/story/event', { characterId, travel_id: travelId, checkpoint_index: checkpointIndex,
-    x: +player.x.toFixed(2), z: +player.z.toFixed(2), place_id: SCENE.place_id });
-  if (r.j.event) { travel.interrupt('途中事件'); showRoadEvent(r.j.event); }
+  checkpointPending = true;
+  const currentTravelId = travelId;
+  const currentCheckpoint = checkpointIndex + 1;
+  checkpointIndex = currentCheckpoint;
+  try {
+    const r = await api('/story/event', { characterId, travel_id: currentTravelId, checkpoint_index: currentCheckpoint,
+      requestId: 'checkpoint_' + currentTravelId + '_' + currentCheckpoint,
+      x: +player.x.toFixed(2), z: +player.z.toFixed(2), place_id: SCENE.place_id });
+    if (travelId !== currentTravelId) return;
+    if (!r.j?.ok) {
+      travel.interrupt('途中事件校验失败');
+      showTravelBar('途中事件请求未确认，自动赶路已暂停');
+      await api('/story/travel', { characterId, op:'pause', travel_id: currentTravelId });
+      showToast(r.j?.error || '途中事件未获服务端确认，已暂停赶路');
+      return;
+    }
+    if (r.j.event) {
+      travel.interrupt('途中事件');
+      showRoadEvent(r.j.event);
+    }
+    if (r.j.story) { storyState = r.j.story; renderTasks(); }
+  } catch (err) {
+    if (travelId === currentTravelId) {
+      travel.interrupt('途中事件请求异常');
+      showTravelBar('途中事件请求异常，自动赶路已暂停');
+      showToast('途中事件未能确认，已暂停赶路');
+    }
+    console.error('travel checkpoint failed', err);
+  } finally {
+    checkpointPending = false;
+  }
 }
 function openChoiceDialogue(title, bodyHtml, choices, onChoice) {
   resetWorldInput(); dialogueOpen = true;
