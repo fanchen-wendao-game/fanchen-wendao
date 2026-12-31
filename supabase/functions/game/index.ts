@@ -3089,7 +3089,12 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
     return { ok:true, battle3d:battle3dView(c) };
   }
   function finishBattle3d(c, outcome, playerPos) {
-    const e = ensureEcology(c), b = e.battle3d, m = e.monsters[b.monster_id], def = MONSTER_SPECIES[m.species_id];
+    const e = ensureEcology(c), b = e.battle3d;
+    if (!b || b.state !== outcome || !['victory','defeat','retreated','beast_fled','draw'].includes(outcome))
+      return { error:'战斗结算状态无效或已结算，拒绝重复发放奖励' };
+    const m = e.monsters[b.monster_id], def = m && MONSTER_SPECIES[m.species_id];
+    if (!m || !def || !playerPos || !Number.isFinite(playerPos.x) || !Number.isFinite(playerPos.z))
+      return { error:'战斗结算数据不完整，未发放奖励；请重新读取战斗状态' };
     const s = ensureStory(c);
     let settle = null, drops = [];
     m.last_outcome = outcome; m.aggro = false;
@@ -3166,12 +3171,14 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
   }
   function battle3dAct(c, body) {
     const e = ensureEcology(c), b = e.battle3d;
-    if (!b) return { error:'无进行中的3D战斗' };
+    if (!b || b.state !== 'fighting') return { error:'无进行中的3D战斗或战斗状态已结束' };
+    const m = e.monsters[b.monster_id], def = m && MONSTER_SPECIES[m.species_id];
+    if (!m || !def || !Number.isFinite(m.hp) || m.hp <= 0)
+      return { error:'战斗妖兽数据异常，已阻止继续行动和重复结算' };
     const pos = validatePlayerPos3d(c, body); if (pos.error) return pos;
     const now = Date.now();
     if (b.last_action_ms && now - b.last_action_ms < BATTLE3D.minIntervalMs)
       return { error:`行动间隔未到（${BATTLE3D.minIntervalMs}ms），稍候再出手`, retryAfterMs:BATTLE3D.minIntervalMs - (now - b.last_action_ms) };
-    const m = e.monsters[b.monster_id], def = MONSTER_SPECIES[m.species_id];
     const act = body.action || 'wait';
     if (!['attack','skill','defend','retreat','artifact','pill','wait'].includes(act)) return { error:'未知战斗行动' };
     const dist = Math.hypot(pos.x - m.x, pos.z - m.z);
@@ -3282,6 +3289,7 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
       push('system', 'end', { victory:'战斗胜利', defeat:'不敌重伤，退走调息（不直接死亡）',
         retreated:'成功撤退', beast_fled:`${def.monster_name}逃离，不计击败、无掉落`, draw:'缠斗未决，各自退开' }[outcome]);
       const fin = finishBattle3d(c, outcome, pos);
+      if (fin.error) return fin;
       return { ok:true, done:true, exchange:finishedExchange, retreat, ...fin };
     }
     b.exchange += 1;
