@@ -4,7 +4,7 @@ import { GLTFLoader } from './vendor/GLTFLoader.js';
 
 const cache = new Map();
 const activeMixers = new Set();
-const allowedExt = /\\.(glb|gltf)(?:[?#].*)?$/i;
+const allowedExt = /\.(glb|gltf)(?:[?#].*)?$/i;
 
 function safeAssetUrl(input) {
   if (typeof input !== 'string' || !input.trim()) throw new TypeError('模型地址不能为空');
