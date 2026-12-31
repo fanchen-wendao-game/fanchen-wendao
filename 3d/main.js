@@ -909,7 +909,7 @@ function updateTribulationVisual(dt,now) {
   if(!tribFx.active)return;
   tribFx.time+=dt;tribFx.group.position.set(player.x,player.y,player.z);
   tribFx.group.rotation.y=Math.sin(tribFx.time*0.18)*0.06;
-  for(let i=0;i<tribFx.cloud.length;i++){const m=tribFx.cloud[i];if(m.visible)m.position.y+=Math.sin(tribFx.time*0.7+i)*0.0008;}
+  for(let i=0;i<tribFx.cloud.length;i++){const m=tribFx.cloud[i];if(m.visible){const layer=Math.floor(i/3);m.position.y=6.7+layer*0.95+Math.sin(tribFx.time*0.7+i)*0.28;}}
   for(let i=0;i<tribFx.rings.length;i++){const r=tribFx.rings[i];if(r.visible){r.rotation.z=tribFx.time*(i%2? -0.2:0.28);r.material.opacity=0.4+Math.sin(tribFx.time*2+i)*0.12;}}
   tribFx.flash=Math.max(0,tribFx.flash-dt*5.5);tribFx.strike=Math.max(0,tribFx.strike-dt);
   if(tribFx.glow)tribFx.glow.intensity=tribFx.flash*2.2;
