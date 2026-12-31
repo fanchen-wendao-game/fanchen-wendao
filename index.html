@@ -1463,6 +1463,8 @@ function render() {
   if (!S.char) return renderCreate(app);
   if (S.char.stage === 'childhood') return renderChildhood(app);
   if (S.char.stage === 'dead') return renderDead(app);
+  // 人生三幕结束后直接进入3D世界，不再展示旧的信息面板主界面。
+  if (S.char.stage === 'formal') { location.replace('./3d/'); return; }
   renderMain(app);
   maybeOpenPendingEvent();
   modalSync();
