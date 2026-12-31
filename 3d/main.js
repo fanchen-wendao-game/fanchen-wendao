@@ -831,6 +831,66 @@ const npcMeshes=SCENE.npcs.map(n=>{
 // ---- 状态与输入（手机摇杆为主：左半屏触摸唤出液态玻璃小摇杆，松手隐藏；默认奔跑无奔跑键）----
 const player={x:SCENE.spawn.x,z:SCENE.spawn.z,y:0,heading:SCENE.spawn.heading,speed:0,moving:false,running:false};
 player.y=heightAt(player.x,player.z);
+
+/* ---- 渡劫3D演出：轻量程序化雷云/雷环/闪电，不改变服务端结算 ---- */
+const tribFx = { active:false, time:0, flash:0, strike:0, intensity:1, group:new THREE.Group(), bolts:[], cloud:[], ring:null, glow:null };
+function initTribulationVisuals() {
+  if (tribFx.group.parent) return;
+  scene.add(tribFx.group);
+  const cloudMat = new THREE.MeshStandardMaterial({color:0x263447,roughness:1,transparent:true,opacity:0.82,flatShading:true});
+  for(let i=0;i<9;i++){
+    const m=new THREE.Mesh(new THREE.IcosahedronGeometry(1,1),cloudMat.clone());
+    const a=i/9*Math.PI*2;
+    m.scale.set(2.2+(i%3)*0.45,0.55+(i%2)*0.18,1.35+(i%3)*0.25);
+    m.position.set(Math.cos(a)*3.2,7.2+Math.sin(i*2)*0.35,Math.sin(a)*3.2);
+    tribFx.group.add(m);tribFx.cloud.push(m);
+  }
+  tribFx.ring=new THREE.Mesh(new THREE.TorusGeometry(3.9,0.075,8,64),new THREE.MeshBasicMaterial({color:0x78bce8,transparent:true,opacity:0.72}));
+  tribFx.ring.rotation.x=Math.PI/2;tribFx.ring.position.y=0.12;tribFx.group.add(tribFx.ring);
+  tribFx.glow=new THREE.PointLight(0x80cfff,0,22,2);tribFx.glow.position.set(0,4,0);tribFx.group.add(tribFx.glow);
+  tribFx.group.visible=false;
+}
+function startTribulationVisual(intensityPct=100) {
+  initTribulationVisuals();tribFx.active=true;tribFx.time=0;tribFx.flash=0;tribFx.strike=0;
+  tribFx.intensity=Math.max(0.75,Math.min(1.25,(Number(intensityPct)||100)/100));
+  tribFx.group.visible=true;
+  tribFx.group.position.set(player.x,player.y,player.z);
+  scene.background=new THREE.Color(0x65778b);
+  scene.fog.color.set(0x718398);scene.fog.near=36;scene.fog.far=125;
+  tribFx.glow.intensity=0.35;
+}
+function strikeTribulationVisual(critical=false) {
+  initTribulationVisuals();
+  tribFx.active=true;tribFx.group.visible=true;tribFx.strike=0.42;tribFx.flash=critical?1.9:1.25;
+  tribFx.group.position.set(player.x,player.y,player.z);
+  for(const old of tribFx.bolts)tribFx.group.remove(old);
+  tribFx.bolts=[];
+  const pts=[];let x=(Math.random()-0.5)*1.8,z=(Math.random()-0.5)*1.8;
+  pts.push(new THREE.Vector3(x,10,z));
+  for(let i=0;i<6;i++){x+=(Math.random()-0.5)*1.35;z+=(Math.random()-0.5)*1.35;pts.push(new THREE.Vector3(x,9-i*1.45,z));}
+  const bolt=new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts),new THREE.LineBasicMaterial({color:critical?0xffffff:0xa9e5ff,transparent:true,opacity:1}));
+  tribFx.group.add(bolt);tribFx.bolts.push(bolt);
+  const branchPts=[pts[2],new THREE.Vector3(pts[2].x+1.5,pts[2].y-1.0,pts[2].z+0.8),new THREE.Vector3(pts[2].x+2.0,pts[2].y-2.3,pts[2].z+0.2)];
+  const branch=new THREE.Line(new THREE.BufferGeometry().setFromPoints(branchPts),new THREE.LineBasicMaterial({color:0x83cfff,transparent:true,opacity:0.9}));
+  tribFx.group.add(branch);tribFx.bolts.push(branch);
+}
+function endTribulationVisual() {
+  tribFx.active=false;tribFx.flash=0;tribFx.strike=0;
+  if(tribFx.group)tribFx.group.visible=false;
+  scene.background=new THREE.Color(0xa8c8dd);scene.fog.color.set(0xbcd2de);scene.fog.near=80;scene.fog.far=240;
+}
+function updateTribulationVisual(dt,now) {
+  if(!tribFx.active)return;
+  tribFx.time+=dt;tribFx.group.position.set(player.x,player.y,player.z);
+  tribFx.group.rotation.y=Math.sin(tribFx.time*0.18)*0.06;
+  for(let i=0;i<tribFx.cloud.length;i++){const m=tribFx.cloud[i];m.position.y=7.2+Math.sin(tribFx.time*0.7+i)*0.25;}
+  if(tribFx.ring){tribFx.ring.rotation.z=tribFx.time*0.28;tribFx.ring.material.opacity=0.42+Math.sin(tribFx.time*2)*0.12;}
+  tribFx.flash=Math.max(0,tribFx.flash-dt*5.5);tribFx.strike=Math.max(0,tribFx.strike-dt);
+  if(tribFx.glow)tribFx.glow.intensity=tribFx.flash*2.2;
+  for(const b of tribFx.bolts){b.material.opacity=Math.max(0,tribFx.strike*2.4);}
+  if(!tribFx.strike){for(const b of tribFx.bolts){tribFx.group.remove(b);b.geometry.dispose();b.material.dispose();}tribFx.bolts=[];}
+}
+
 let camYaw=0,camPitch=0.42,camDist=8.5,prevHeading=player.heading;
 const keys={};
 addEventListener('keydown',e=>{
@@ -1297,7 +1357,8 @@ async function openCultivationPanel() {
   const c = loaded.j?.character;
   if (!c) { showToast(loaded.j?.error || '角色修为资料读取失败'); return; }
   window.__fcCultivationCharacter = c;
-  if (c.tribulation) { renderTribulationRound(c.tribulation); return; }
+  if (c.tribulation) { startTribulationVisual(c.tribulation.intensityPct); renderTribulationRound(c.tribulation); return; }
+  endTribulationVisual();
   const ri = c.realmInfo || {};
   const ageText = Number.isFinite(c.age) && Number.isFinite(c.lifespan)
     ? ' · 寿元 ' + c.age + '/' + c.lifespan : '';
@@ -1368,6 +1429,7 @@ async function openCultivationPanel() {
           return;
         }
         const tr = started.j.tribulation;
+        startTribulationVisual(started.j.intensityPct);
         showResult('天劫已引动', '目标：' + tr.targetRealm + '；共' + tr.total +
           '道；本次强度' + started.j.intensityPct + '%。请逐道选择应对。');
         renderTribulationRound(tr);
@@ -1399,7 +1461,10 @@ function renderTribulationRound(tr) {
       return;
     }
     if (result.j.character) window.__fcCultivationCharacter = result.j.character;
+    const resolvedRound = result.j.tribulation?.log?.slice(-1)[0] || result.j.character?.tribulation?.log?.slice(-1)[0];
+    if (resolvedRound) strikeTribulationVisual(!!resolvedRound.crit);
     if (result.j.done) {
+      endTribulationVisual();
       if (result.j.fallen) {
         showResult('渡劫陨落', '天劫失败，角色已由服务端判定陨落。后续将进入死亡与轮回流程。');
       } else if (result.j.success) {
@@ -1633,6 +1698,7 @@ window.__perf={fps:0,frameMs:0,drawCalls:0,triangles:0};
 function loop(now){
   requestAnimationFrame(loop);
   const t0=performance.now();
+  updateTribulationVisual(dt,now);
   const dt=Math.min(0.05,(now-last)/1000);last=now;
   fpsN++;fpsT+=dt;if(fpsT>=0.5){fps=Math.round(fpsN/fpsT);fpsN=0;fpsT=0;}
   const kbF=(keys.KeyW||keys.ArrowUp?1:0)-(keys.KeyS||keys.ArrowDown?1:0)-dirInput.y;
