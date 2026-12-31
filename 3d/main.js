@@ -944,18 +944,21 @@ function makeLabel(text){
 // ---- 人物 ----
 finalizeBlobShadows();
 mergeStatic(scene); // 全场景静态合批（建筑/桥/篱笆横杆/岸石/石灯/稻草人等）
-const playerMesh=makeCharacter('player'); mergeStatic(playerMesh.group); scene.add(playerMesh.group);
-// 正式 GLB 可用时异步替换视觉层；未登记/加载失败时保留当前临时模型，不阻塞进入世界。
+const playerMesh=makeCharacter('player');
+// 有正式资产配置时不合批临时人物：避免异步替换前 mergeStatic 已移除原始网格，导致回退或隐藏失效。
 if(CHARACTER_ASSET_SPECS.player.url) attachCharacterAsset(playerMesh,CHARACTER_ASSET_SPECS.player,assetPipeline);
+else mergeStatic(playerMesh.group);
+scene.add(playerMesh.group);
 const playerBlob=blobShadow(SCENE.spawn.x,SCENE.spawn.z,0.62,0.62); // 角色接触阴影随行
 const npcMeshes=SCENE.npcs.map(n=>{
   const p=makeCharacter(n.person_id);
   const assetSpec=CHARACTER_ASSET_SPECS[n.person_id]||CHARACTER_ASSET_SPECS.villager;
   if(assetSpec?.url) attachCharacterAsset(p,assetSpec,assetPipeline);
+  else mergeStatic(p.group);
   p.group.position.set(n.x,heightAt(n.x,n.z),n.z); p.group.rotation.y=n.heading;
   const label=makeLabel(n.name); label.position.y=p.spec.height+0.55; label.scale.set(2.6,0.65,1);
   const questMarker=makeNpcQuestMarker();questMarker.position.y=p.spec.height+1.35;p.group.add(questMarker);
-  p.group.add(label); debugLabels.push(label); mergeStatic(p.group); scene.add(p.group);
+  p.group.add(label); debugLabels.push(label); scene.add(p.group);
   return {...p,def:n,questMarker};
 });
 
