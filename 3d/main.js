@@ -1955,7 +1955,7 @@ function loop(now){
   playerBlob.position.set(player.x,player.y+0.05,player.z);
   playerMesh.group.rotation.y=player.heading;
   animateCharacter(playerMesh,player.speed,dt,now/1000,{turnRate});
-  updateCharacterAssetAnimations(dt);
+  updateCharacterAssetAnimations(dt,playerMesh,player.speed,npcMeshes,talkingId);
   for(const p of npcMeshes){
     const dx=player.x-p.def.x,dz=player.z-p.def.z,dist=Math.hypot(dx,dz);
     if(dist>42&&talkingId!==p.def.person_id) continue; // 远距NPC跳过动画更新（不可见细节）
