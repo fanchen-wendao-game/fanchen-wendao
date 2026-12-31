@@ -352,12 +352,32 @@ for(const b of SCENE.buildings){
 {
   const {trees,rocks}=scatter();
   // 松：弯曲主干+三层错落树冠（实例色差）；竹：竿+叶簇；岩石：石纹+苔色差
-  const trunkG=new THREE.CylinderGeometry(0.2,0.4,2.8,8),trunkM=texMat(TEX.wood,0x9a7c62);
-  const pineG=new THREE.ConeGeometry(1.95,3.4,9),pineM=mat(0xffffff);
-  const pine2G=new THREE.ConeGeometry(1.45,2.8,9);
-  const pine3G=new THREE.ConeGeometry(0.92,2.2,8);
-  const bamG=new THREE.CylinderGeometry(0.08,0.11,6.2,7),bamM=mat(0x6d9a5c);
-  const leafG=new THREE.SphereGeometry(0.85,9,7);
+  // 有机树冠：替代标准圆锥堆叠，形成不规则枝叶团块轮廓。
+  function organicCanopy(radius,height,seed,detail=2){
+    const geo=new THREE.IcosahedronGeometry(1,detail),p=geo.attributes.position;
+    for(let i=0;i<p.count;i++){
+      const x=p.getX(i),y=p.getY(i),z=p.getZ(i);
+      const n=1+0.10*Math.sin(x*8+seed)*Math.cos(z*7-seed*0.7)+0.055*Math.sin(y*13+seed*2);
+      const taper=0.86+0.14*(y+1)*0.5;
+      p.setXYZ(i,x*radius*n*taper,y*height*0.5*n,z*radius*n*taper);
+    }
+    geo.computeVertexNormals();return geo;
+  }
+  function irregularRockGeometry(radius,seed){
+    const geo=new THREE.IcosahedronGeometry(radius,2),p=geo.attributes.position;
+    for(let i=0;i<p.count;i++){
+      const x=p.getX(i),y=p.getY(i),z=p.getZ(i);
+      const n=1+0.17*Math.sin(x*7+seed)*Math.cos(z*5-seed)+0.08*Math.sin(y*11+seed*1.7);
+      p.setXYZ(i,x*n,y*n*0.78,z*n*0.92);
+    }
+    geo.computeVertexNormals();return geo;
+  }
+  const trunkG=new THREE.CylinderGeometry(0.17,0.43,3.2,10,4),trunkM=texMat(TEX.wood,0x9a7c62);
+  const pineG=organicCanopy(2.05,3.65,1.7),pineM=mat(0xffffff);
+  const pine2G=organicCanopy(1.55,2.95,3.1);
+  const pine3G=organicCanopy(1.12,2.35,5.4);
+  const bamG=new THREE.CylinderGeometry(0.075,0.14,6.2,9,5),bamM=mat(0x6d9a5c);
+  const leafG=organicCanopy(0.95,1.55,8.2,2);
   const pines=trees.filter(t=>t.kind==='pine'),bams=trees.filter(t=>t.kind==='bamboo');
   const dummy=new THREE.Object3D(),col=new THREE.Color();
   const mk=(geo,m,list,fn,colors)=>{const im=new THREE.InstancedMesh(geo,m,list.length);
@@ -385,13 +405,13 @@ for(const b of SCENE.buildings){
   const leafList=[];for(const t of bams){leafList.push({...t,dy:5.6,dx:0.3});leafList.push({...t,dy:4.6,dx:-0.35});}
   mk(leafG,mat(0xffffff),leafList,t=>{dummy.position.set(t.x+t.dx*t.s,heightAt(t.x,t.z)+t.dy*t.s,t.z);
     dummy.scale.set(t.s*1.15,t.s*0.62,t.s*1.15);dummy.rotation.set(0,t.x*2,0);},[0x5d8f4e,0x6d9c58,0x527f46]);
-  mk(new THREE.DodecahedronGeometry(0.9,0),texMat(TEX.stone,0xc2c6bc),rocks,t=>{
+  mk(irregularRockGeometry(0.9,4.6),texMat(TEX.stone,0xc2c6bc),rocks,t=>{
     dummy.position.set(t.x,heightAt(t.x,t.z)+0.32*t.s,t.z);
     dummy.scale.set(t.s,t.s*0.72,t.s*0.88);dummy.rotation.set(t.rot*0.3,t.rot,t.rot*0.2);},
     [0xb8bcb2,0xa8b09e,0xc4c2b4,0x9aa894]); // 苔色差
   for(const t of trees)blobShadow(t.x,t.z,2.1*t.s,2.1*t.s);
   // 近景草丛/野花点缀（村内道路两侧，实例化低成本）
-  const tuftG=new THREE.ConeGeometry(0.3,0.55,6),tufts=[];
+  const tuftG=organicCanopy(0.3,0.62,2.4,1),tufts=[];
   for(let i=0;i<220;i++){const x=-58+rnd()*116,z=-58+rnd()*116;
     if(roadFactor(x,z)>0.35||Math.abs(x-SCENE.river.x)<7)continue;
     if(SCENE.buildings.some(b=>Math.abs(x-b.x)<b.w/2+1.4&&Math.abs(z-b.z)<b.d/2+1.4))continue;
