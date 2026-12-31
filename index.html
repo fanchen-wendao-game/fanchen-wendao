@@ -476,6 +476,17 @@ img.choice-hero::after{content:none}
   .modal-foot .btn{min-height:50px;font-size:15px}
 }
 
+/* v2.4 目标指引 */
+.goal-card{border-color:rgba(212,169,78,.55);background:linear-gradient(160deg,rgba(212,169,78,.14),rgba(20,28,44,.92));margin-bottom:12px}
+.goal-title{font-size:19px;font-weight:700;margin-top:6px}
+.world-log summary{cursor:pointer;min-height:40px;display:flex;align-items:center;gap:6px}
+.world-log .log{max-height:180px;overflow:auto}
+@media(max-width:820px){
+  .layout{display:flex;flex-direction:column}
+  .layout aside{display:contents}
+  .char-card{order:1}.layout section{order:2}.log-card{order:3}
+}
+
 </style>
 </head>
 <body>
@@ -487,14 +498,7 @@ img.choice-hero::after{content:none}
     <div id="topInfo" class="top-info"></div>
     <div class="top-controls">
       <span id="rtStatus" class="rt-status" role="status" aria-live="polite">连接中…</span>
-      <button id="muteBtn" class="btn small ghost" type="button" aria-pressed="false" aria-label="静音开关">🔊 音效</button>
-      <label class="fx-level">特效
-        <select id="fxLevelSel" aria-label="特效等级">
-          <option value="high">高</option>
-          <option value="mid">中</option>
-          <option value="low">低</option>
-        </select>
-      </label>
+      <button id="settingsBtn" class="btn small ghost" type="button" aria-label="设置">⚙ 设置</button>
     </div>
   </div>
 </header>
@@ -878,12 +882,24 @@ function syncTopControls() {
   if (mb) { const m = audio()?.isMuted(); mb.textContent = m ? '🔇 静音' : '🔊 音效'; mb.setAttribute('aria-pressed', String(!!m)); }
   if (sel) sel.value = fxLevel();
 }
+function openSettingsChoice() {
+  openChoice({ id: 'settings', title: '设 置', visual: 'title_main', visualAlt: '凡尘问道主视觉',
+    intro: () => `音效：${audio()?.isMuted() ? '静音' : '开启'} · 特效等级：${{ high:'高', mid:'中', low:'低' }[fxLevel()]}。选一项设置，确认后生效。`,
+    options: () => [
+      { id:'set-mute', glyph:'音', name: audio()?.isMuted() ? '开启音效' : '静音', meta:'氛围乐与音效开关',
+        confirm:{ title:'音效设置', confirmText:'确认', body:`<p>${audio()?.isMuted() ? '开启' : '关闭'}音效与氛围乐。</p>` },
+        run: async () => { audio()?.init(); audio()?.unlock(); const m = audio()?.toggleMuted();
+          toast(m ? '已静音' : '音效已开启'); if (!m) audio()?.play('success'); openSettingsChoice(); } },
+      ...[['high','特效 · 高','粒子与完整演出'],['mid','特效 · 中','粒子减半、演出缩短'],['low','特效 · 低','无粒子、短演出']].map(([v, name, meta]) => ({
+        id:'set-fx-' + v, glyph:'效', name, meta: meta + (fxLevel() === v ? ' · 当前' : ''),
+        confirm:{ title:'特效设置', confirmText:'确认', body:`<p>特效等级设为 <b>${name}</b>。</p><p class="muted">${meta}。系统开启「减少动态效果」时强制低档。</p>` },
+        run: async () => { setFxLevel(v); toast('特效等级：' + { high:'高', mid:'中', low:'低' }[fxLevel()]); openSettingsChoice(); } })),
+    ] });
+}
 function initTopControls() {
   audio()?.init(); // 首次交互解锁 WebAudio 并启氛围乐（自动播放策略）
-  const mb = $('#muteBtn'), sel = $('#fxLevelSel');
-  if (mb) mb.onclick = () => { audio()?.unlock(); const m = audio()?.toggleMuted(); syncTopControls();
-    toast(m ? '已静音' : '音效已开启'); if (!m) audio()?.play('success'); };
-  if (sel) sel.onchange = () => { setFxLevel(sel.value); toast('特效等级：' + { high: '高', mid: '中', low: '低' }[fxLevel()]); };
+  const sb = $('#settingsBtn');
+  if (sb) sb.onclick = () => { audio()?.unlock(); openSettingsChoice(); };
   syncTopControls();
 }
 
@@ -1341,12 +1357,21 @@ async function renderCreate(app) {
       <h3>${esc(x.name)}</h3><div class="muted">${x.startAge}岁起 · ${esc(x.location)} · 家境${esc(x.familyTier)}</div>
       <div style="margin-top:6px">${x.people.map(p => `<span class="tag">${esc(p)}</span>`).join('')}</div>
       ${x.token ? `<div class="muted">随身：${esc(x.token)}</div>` : ''}</button>`).join('')}</div>
-    ${(() => { const sel = o.find(x => x.id === S.selOrigin); return sel?.familyTexts ? `<details class="family" open><summary>${esc(sel.name)} · 家世（正式文本）</summary>
-      ${sel.familyTexts.map(t => `<h3>${esc(t.title)}</h3><p class="scene-text" style="font-size:15px">${esc(t.text)}</p>`).join('')}</details>` : ''; })()}
+    <div class="row"><button class="btn small" id="familyBtn" type="button">看已选出身家世（弹窗）</button></div>
     <p class="muted">家境只影响资源与际遇，不决定灵根悟性——资质由天定，与贫富无关。</p>
     <div class="row"><button class="btn primary" id="create">投生此世</button><button class="btn ghost" id="logout">退出登录</button></div></div>`;
-  app.querySelectorAll('[data-o]').forEach(b => b.onclick = () => { S.selOrigin = b.dataset.o; render(); });
-  $('#logout').onclick = logout;
+  app.querySelectorAll('[data-o]').forEach(b => b.onclick = async () => {
+    const sel = o.find(x => x.id === b.dataset.o);
+    const ok = await confirmModal({ title: '出身 · ' + sel.name, confirmText: '选此出身',
+      body: `${imgHtml(sel.visual_id, sel.name + '路线图', 'scene-img')}
+        <p><b>${esc(sel.name)}</b>：${sel.startAge}岁起 · ${esc(sel.location)} · 家境${esc(sel.familyTier)}。</p>
+        <p class="muted">身边人：${sel.people.map(esc).join('、')}${sel.token ? ` · 随身：${esc(sel.token)}` : ''}。家境只影响资源与际遇，不决定灵根悟性。</p>
+        ${(sel.familyTexts || []).map(t => `<h3>${esc(t.title)}</h3><p class="scene-text" style="font-size:15px">${esc(t.text)}</p>`).join('')}` });
+    if (ok) { S.selOrigin = sel.id; render(); } });
+  $('#logout').onclick = confirmLogout;
+  const fb = $('#familyBtn'); if (fb) fb.onclick = () => { const sel = o.find(x => x.id === S.selOrigin);
+    openInfo({ id:'family-info', title: sel.name + ' · 家世', visual: sel.visual_id, visualAlt: sel.name + '路线图',
+      html: () => (sel.familyTexts || []).map(t => `<h3>${esc(t.title)}</h3><p class="scene-text" style="font-size:15px">${esc(t.text)}</p>`).join('') || '<p class="muted">暂无家世文本。</p>' }); };
   $('#create').onclick = async () => {
     const name = $('#cname').value.trim();
     if (!name) { toast('先起个名字', 'error'); return; }
@@ -1416,6 +1441,11 @@ function renderDead(app) {
         ['轮', '转世重生，只携一线机缘', '', null, 'reincarnate']).catch(() => null);
     });
   }).catch(e => toast('来世出身载入失败：' + e.message, 'error'));
+}
+async function confirmLogout() {
+  const ok = await confirmModal({ title: '退出登录', confirmText: '确认退出',
+    body: '<p>确认退出登录？</p><p class="muted">角色与存档都在云端，下次登录继续；离线不耗寿元。</p>' });
+  if (ok) logout();
 }
 async function logout() {
   try { await api('POST', '/logout', {}); } catch {}
@@ -2915,13 +2945,168 @@ function openRestoreChoice() {
         const r = await act(() => api('POST', '/restore', { characterId: cid(), saveId: s.id })).catch(() => null);
         if (r) openResult('存档已恢复', '<p>私人数据已回滚，公共世界时间未回滚；恢复前状态已自动备份。</p>'); } })) });
 }
+// ---------- v2.4 目标指引：当前目标卡 + 任务清单 + 新手引导 ----------
+// 纯客户端按角色真实状态生成，不改服务端结算；数值只用服务端已下发字段
+// （realmInfo/nextTribulation/explorationView/quests/sect/artifact/equipped/
+//  inventory/recipes/productionLevels），缺失不编。目标只开选择弹窗，不直接执行。
+const GOAL_REALMS = ['引灵','聚元','开府','凝真','化相','通玄','法域','归一','登极'];
+const GOAL_GATES = [100,400,1200,3000,7000,15000,32000,65000,130000]; // 与服务端 REALM_GATES 对齐
+function tutFlags(c) {
+  try { return JSON.parse(localStorage.getItem('fc_tut_' + (S.charId || c.name)) || '{}'); } catch { return {}; }
+}
+function markTut(step) {
+  try { const f = tutFlags(S.char || {}); f[step] = 1;
+    localStorage.setItem('fc_tut_' + (S.charId || S.char?.name), JSON.stringify(f)); } catch {}
+}
+function exploreTotal(c) {
+  const places = c.explorationView?.places || {};
+  return Object.values(places).reduce((a, v) => a + (v.count || 0), 0);
+}
+function computeGoals(c, w) {
+  c = c || S.char; w = w || S.world;
+  const ri = c.realmInfo || {}, gate = ri.nextGate, realmIdx = c.unlockedRealm || 0;
+  const activeQuests = Object.values(c.quests || {}).filter(s => s === 'active').length;
+  const here = c.explorationView?.places?.[c.location];
+  const mile = here?.nextMilestone || null;
+  const pills = Object.entries(c.inventory || {}).filter(([k]) => /^(回气丹|凝神丹|培元丹)/.test(k));
+  const emptySlots = ['weapon','armor','accessory'].filter(s => !c.equipped?.[s]);
+  const ownedUnequipped = Object.keys(c.equipment || {}).filter(id =>
+    !Object.values(c.equipped || {}).includes(id));
+  const sectEligible = !c.sect?.member && (c.cultivation >= 100 || (c.questsDone || 0) >= 3);
+  const isNewbie = c.cultivation < 100 && !(c.questsDone > 0) && realmIdx === 0;
+  const flags = tutFlags(c);
+  const tutorial = [
+    { id:'tut-cultivate', name:'修炼一次', done:c.cultivation > 0,
+      detail:'点「修炼」选耗材与时长，修为达100自动入引灵境', action:'cultivate', actionName:'去修炼' },
+    { id:'tut-explore', name:'探索一次' + c.location, done:exploreTotal(c) > 0,
+      detail:'行动弹窗里探索本地，可能得物品/见闻/稀有发现', action:'act', actionName:'去探索' },
+    { id:'tut-quest', name:'接一条委托', done:activeQuests > 0 || (c.questsDone || 0) > 0,
+      detail:`委托板看${c.location}本地委托，当面接取，完成得铜钱报酬`, action:'quest', actionName:'去委托板' },
+    { id:'tut-people', name:'拜访一位人物', done:!!flags.people,
+      detail:'势力·人物里选一位交谈，了解南境人事', action:'people', actionName:'去拜访' },
+    { id:'tut-market', name:'逛一次集市', done:!!flags.market,
+      detail:'背包·集市看商品与丹药，铜钱灵石可兑换', action:'market', actionName:'去集市' },
+  ];
+  const mainline = GOAL_REALMS.map((name, i) => ({
+    id:'realm-' + (i + 1), name:'踏入' + name + '境', gate:GOAL_GATES[i],
+    done:realmIdx > i, current:realmIdx === i,
+    detail: realmIdx > i ? '已达成'
+      : realmIdx === i ? `修为 ${c.cultivation} / ${GOAL_GATES[i]}，还差 ${Math.max(0, GOAL_GATES[i] - c.cultivation)}`
+      : `须修为 ${GOAL_GATES[i]}`,
+  }));
+  const stage = [];
+  if (activeQuests) stage.push({ id:'quests-active', name:`完成进行中的委托（${activeQuests}条）`,
+    detail:'委托板「进行中」查看目标与交付地点，完成得报酬', action:'quest', actionName:'看委托' });
+  else stage.push({ id:'quests-take', name:'接一条委托赚铜钱',
+    detail:`委托板看${c.location}本地委托，报酬交付时明示`, action:'quest', actionName:'去委托板' });
+  if (mile) stage.push({ id:'milestone', name:`探索${c.location}里程碑`,
+    detail:`已探索 ${here.count} 次，再探索 ${mile.remaining} 次得铜钱 ${mile.copper} 文${mile.item ? ' + ' + mile.item + '×' + (mile.qty || 1) : ''}${mile.spiritStones ? ' + 灵石' + mile.spiritStones + '颗' : ''}`,
+    action:'act', actionName:'去探索', urgent:mile.remaining <= 2 });
+  if (!c.sect?.member) stage.push({ id:'sect-join', name:'加入栖霞门',
+    detail: sectEligible
+      ? `已达考核门槛（修为 ${c.cultivation} · 委托完成 ${c.questsDone || 0}），须到栖霞门外院参加考核${c.location === '栖霞门外院' ? '（你已在此地）' : '（现于' + c.location + '，先旅行过去）'}；入门后可做宗门任务换贡献、藏经阁研习`
+      : `考核门槛：修为≥100 或 完成委托≥3（你修为 ${c.cultivation} · 委托完成 ${c.questsDone || 0}），须到栖霞门外院参加`,
+    action: sectEligible && c.location !== '栖霞门外院' ? 'act' : 'sect',
+    actionName: sectEligible && c.location !== '栖霞门外院' ? '去旅行' : '去宗门', urgent:sectEligible });
+  else stage.push({ id:'sect-tasks', name:'做宗门任务攒贡献',
+    detail:`现有贡献 ${c.sect.contribution}，任务/兑换/藏经阁在宗门弹窗`, action:'sect', actionName:'去宗门' });
+  if (c.artifact?.obtained && c.artifact.state === 'unbound')
+    stage.push({ id:'artifact-bind', name:'法宝静坐认主', detail:`${c.artifactDef?.name || '法宝'}未认主，认主后可召唤悬浮护主`,
+      action:'equip', actionName:'去认主', urgent:true });
+  if (emptySlots.length && ownedUnequipped.length)
+    stage.push({ id:'equip-wear', name:'穿上已有装备',
+      detail:`空槽位 ${emptySlots.length} 个，背包里有 ${ownedUnequipped.length} 件未穿装备`,
+      action:'equip', actionName:'去装备' });
+  if (pills.length && c.personalTick < c.injuredUntil)
+    stage.push({ id:'pill-heal', name:'服丹调息',
+      detail:`重伤调息中还需 ${c.injuredUntil - c.personalTick} tick，背包有${pills.map(([k, v]) => k + '×' + v).join('、')}`,
+      action:'market', actionName:'去服丹', urgent:true });
+  if ((c.recipes || []).length)
+    stage.push({ id:'prod-recipe', name:'用已习配方生产',
+      detail:`已习配方 ${(c.recipes || []).join('、')}；熟练度 采集${c.productionLevels?.gather ?? '-'} 炼丹${c.productionLevels?.alchemy ?? '-'} 炼器${c.productionLevels?.smith ?? '-'}`,
+      action:'prod', actionName:'去生产' });
+  // 当前目标优先级：事件/天劫/重伤 > 突破/渡劫就绪 > 新手引导 > 宗门就绪 >
+  // 进行中委托 > 里程碑临近 > 认主/服丹 > 修炼涨修为（兜底，永远有下一步）
+  let current = null;
+  const breakNeed = realmIdx === 1 && gate ? gate - Math.max(50, Math.round(gate * 0.02)) : null;
+  if (c.pendingEvent) current = { id:'pending-event', title:'处理事件《' + c.pendingEvent.title + '》',
+    detail:'事件弹窗里作出选择，无好坏标签，后果事前未知', action:'act', actionName:'处理事件' };
+  else if (c.tribulation) current = { id:'trib-respond', title:'天劫应对',
+    detail:`${c.tribulation.targetRealm || ''}境天劫进行中，第 ${Math.min((c.tribulation.round || 0) + 1, c.tribulation.total)} / ${c.tribulation.total} 道`,
+    action:'act', actionName:'应对天劫' };
+  else if (breakNeed && c.cultivation >= breakNeed) current = { id:'breakthrough', title:'突破聚元',
+    detail:`修为 ${c.cultivation} / ${gate}，已达突破门槛（须≥${breakNeed}）。行动弹窗选「突破聚元」，可选耗灵石助突破；失败修为回落并调息一日`,
+    action:'act', actionName:'去突破' };
+  else if (c.nextTribulation && realmIdx >= 2 && c.cultivation >= c.nextTribulation.needCultivation)
+    current = { id:'tribulation', title:'引动' + c.nextTribulation.targetRealm + '天劫',
+      detail:`修为 ${c.cultivation}，已达引劫门槛（须≥${c.nextTribulation.needCultivation}）；共${c.nextTribulation.total}道劫雷，陨落概率 ${c.nextTribulation.fallRate}%，行动弹窗先看预览再决定`,
+      action:'act', actionName:'去渡劫' };
+  else if (isNewbie && tutorial.some(t => !t.done)) {
+    const t = tutorial.find(x => !x.done);
+    current = { id:t.id, title:'新手引导：' + t.name, detail:t.detail, action:t.action, actionName:t.actionName, tutorial:true };
+  }
+  else if (sectEligible) { const g = stage.find(s => s.id === 'sect-join');
+    current = { id:g.id, title:g.name, detail:g.detail, action:g.action, actionName:g.actionName }; }
+  else if (activeQuests) { const g = stage.find(s => s.id === 'quests-active');
+    current = { id:g.id, title:g.name, detail:g.detail, action:g.action, actionName:g.actionName }; }
+  else if (mile && mile.remaining <= 2) { const g = stage.find(s => s.id === 'milestone');
+    current = { id:g.id, title:g.name, detail:g.detail, action:g.action, actionName:g.actionName }; }
+  else if (stage.some(s => s.urgent)) { const g = stage.find(s => s.urgent);
+    current = { id:g.id, title:g.name, detail:g.detail, action:g.action, actionName:g.actionName }; }
+  else if (realmIdx === 0) current = { id:'cultivate-yinling', title:'修炼入引灵',
+    detail:`修为 ${c.cultivation} / 100，还差 ${100 - c.cultivation}；修炼达100自动踏入引灵境`,
+    action:'cultivate', actionName:'去修炼' };
+  else if (gate) current = { id:'cultivate-next', title:`修炼涨修为，冲${ri.nextRealm || '下一境'}`,
+    detail:`${ri.realm}${ri.substage ? ' · ' + ri.substage : ''}，修为 ${c.cultivation} / ${gate}，还差 ${gate - c.cultivation}；也可接委托、探索里程碑、做宗门任务（见任务清单）`,
+    action:'cultivate', actionName:'去修炼' };
+  else current = { id:'explore-free', title:'探索南境',
+    detail:'已至登极，探索各地里程碑与委托仍可推进', action:'act', actionName:'去行动' };
+  return { current, mainline, stage, tutorial, isNewbie };
+}
+function goalAction(action) {
+  if (action === 'cultivate') return openCultivate();
+  if (action === 'people') markTut('people');
+  if (action === 'market') markTut('market');
+  openPanel(action);
+}
+function goalCardHtml() {
+  const g = computeGoals();
+  return `<div class="card goal-card" data-goal-card>
+    <div class="row" style="justify-content:space-between;align-items:baseline">
+      <b class="gold">当前目标</b><button class="btn small ghost" data-goal-list type="button">任务清单 ›</button></div>
+    <div class="goal-title">${esc(g.current.title)}</div>
+    <p class="muted" style="margin:4px 0 10px">${esc(g.current.detail)}</p>
+    <button class="btn primary" data-goal-go="${esc(g.current.action)}" type="button">${esc(g.current.actionName)} ›</button>
+  </div>`;
+}
+function openGoalsChoice() {
+  const g = computeGoals();
+  const check = done => done ? '<span class="jade">✓</span>' : '<span class="muted">○</span>';
+  openChoice({ id: 'panel-goals', title: '任 务 清 单', visual: () => placeVisual(),
+    visualAlt: () => S.char.location + '场景',
+    intro: () => `当前目标：<b>${esc(g.current.title)}</b>。${esc(g.current.detail)}`,
+    extraHtml: () => `
+      <h3>主线 · 境界成长</h3>
+      ${g.mainline.map(m => `<div class="stat"><span>${check(m.done)} ${esc(m.name)}${m.current ? ' <span class="tag gold">当前</span>' : ''}</span><span class="muted">${esc(m.detail)}</span></div>`).join('')}
+      ${g.isNewbie ? `<h3>新手引导</h3>${g.tutorial.map(t =>
+        `<div class="stat"><span>${check(t.done)} ${esc(t.name)}</span><span class="muted">${t.done ? '已完成' : esc(t.detail)}</span></div>`).join('')}` : ''}
+      <h3>阶段任务（点选项卡直达对应弹窗）</h3>`,
+    options: () => [
+      { id:'goal-current', glyph:'标', name:'当前目标：' + g.current.title, meta:g.current.detail,
+        attrs:{ 'data-goal-current': g.current.id }, next:() => goalAction(g.current.action) },
+      ...g.stage.map(s => ({ id:'goal-' + s.id, glyph:'务', name:s.name, meta:s.detail,
+        attrs:{ 'data-goal-stage': s.id }, next:() => goalAction(s.action) })),
+    ] });
+}
+window.FCGoals = { compute: computeGoals, open: openGoalsChoice };
+
 function renderMain(app) {
   const c = S.char, w = S.world;
   const ri = c.realmInfo, next = ri.nextGate;
   const pct = next ? Math.min(100, Math.round(c.cultivation / next * 100)) : 100;
   const inView = S.view === 'battle' || S.view === 'world';
   app.innerHTML = `<div class="layout">
-   <aside><div class="card">
+   <aside><div class="card char-card">
      ${imgHtml(c.location_visual_id || PLACE_VISUAL[c.location], c.location + '场景', 'scene-img')}
      <h2>${esc(c.name)}</h2>
      <div class="muted">${esc(c.originName)} · 第${c.lifeNumber}世 · ${c.age}岁 / 寿元${c.lifespan}</div>
@@ -2942,7 +3127,7 @@ function renderMain(app) {
      <button class="btn small danger-btn" id="dieBtn">了结此世</button>
      <button class="btn small ghost" id="logoutBtn">退出</button></div>
    </div>
-   <div class="card"><h2>南境大事</h2><div class="log">${w.events.slice(-12).reverse().map(e => `<b>[${e.tick}]</b> ${esc(e.text)}`).join('<br>')}</div></div>
+   <div class="card log-card"><div class="row" style="justify-content:space-between;align-items:baseline"><b>南境大事</b><button class="btn small ghost" data-world-log type="button">弹窗看全部 ›</button></div><div class="log world-log-preview">${w.events.slice(-3).reverse().map(e => `<b>[${e.tick}]</b> ${esc(e.text)}`).join('<br>')}</div></div>
    </aside>
    <section>
      <div class="card world-status">
@@ -2953,19 +3138,33 @@ function renderMain(app) {
        ${w.ambient.length ? `<div style="margin-top:6px">${w.ambient.map(e => `<span class="tag gold">${esc(e.place)}「${esc(e.name)}」${esc(e.effect)}</span>`).join('')}</div>` : '<p class="muted" style="margin:6px 0 0">此刻南境平静</p>'}
        ${c.pendingEvent ? '<p class="danger" style="margin:8px 0 0">有待处理的事件《' + esc(c.pendingEvent.title) + '》，请在事件弹窗中作出选择。</p>' : ''}
      </div>
+     ${inView ? '' : goalCardHtml()}
      ${inView ? `<div class="row" style="margin-bottom:12px"><button class="btn" id="backMain">‹ 返回主世界</button>
        <span class="muted">${S.view === 'battle' ? '战斗独立界面' : '地图·世界动态独立界面'}</span></div><div id="tabBody"></div>`
      : `<div class="entry-grid" role="navigation" aria-label="功能入口">
          <button class="entry-card" data-open="cultivate"><span class="entry-glyph">${TAB_GLYPH.cultivate}</span><span>修炼</span><small>时长·耗材</small></button>
+         <button class="entry-card" data-open="goals"><span class="entry-glyph">标</span><span>任务</span><small>目标·清单</small></button>
          ${TABS.map(([id, name]) => `<button class="entry-card" data-tab="${id}"><span class="entry-glyph">${TAB_GLYPH[id] || '·'}</span><span>${name}</span><small>${id === 'battle' || id === 'world' ? '弹窗确认后进入' : '弹窗选择'}</small></button>`).join('')}
        </div>
        <p class="muted">主世界常驻于此；每个入口都先开弹窗自行选择，确认后才执行；战斗与地图经弹窗确认后进入独立界面。</p>`}
    </section></div>`;
   app.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => openPanel(b.dataset.tab));
   app.querySelector('[data-open="cultivate"]')?.addEventListener('click', openCultivate);
-  const back = $('#backMain'); if (back) back.onclick = () => { S.view = null; render(); };
-  $('#refreshBtn').onclick = () => refresh(true, { systems: true });
-  $('#logoutBtn').onclick = logout;
+  app.querySelector('[data-open="goals"]')?.addEventListener('click', openGoalsChoice);
+  app.querySelector('[data-goal-list]')?.addEventListener('click', openGoalsChoice);
+  app.querySelector('[data-goal-go]')?.addEventListener('click', e => goalAction(e.currentTarget.dataset.goalGo));
+  app.querySelector('[data-world-log]')?.addEventListener('click', () => openInfo({ id:'world-log', title:'南境大事',
+    visual:'scene_nanjing', visualAlt:'南境全景',
+    html: () => `<div class="log">${S.world.events.slice(-30).reverse().map(e => `<b>[${e.tick}]</b> ${esc(e.text)}`).join('<br>')}</div>` }));
+  const back = $('#backMain'); if (back) back.onclick = async () => {
+    const ok = await confirmModal({ title: '返回主世界', confirmText: '确认返回',
+      body: '<p>离开' + (S.view === 'battle' ? '战斗' : '地图·世界动态') + '独立界面，返回主世界？</p>' });
+    if (ok) { S.view = null; render(); } };
+  $('#refreshBtn').onclick = async () => {
+    const ok = await confirmModal({ title: '刷新世界', confirmText: '确认刷新',
+      body: '<p>重新载入世界与角色状态？</p><p class="muted">只读刷新，不推进世界时间、不耗寿元。</p>' });
+    if (ok) { await refresh(true, { systems: true }); openResult('世界已刷新', `<p>南境第 ${S.world.day} 日 · tick ${S.world.tick} · ${esc(S.char.location)}。</p>`); } };
+  $('#logoutBtn').onclick = confirmLogout;
   $('#dieBtn').onclick = async () => {
     const ok = await confirmModal({ title: '了结此世', danger: true, confirmText: '确认了结',
       body: '<p>确认了结此世？</p><p class="muted">后果：修为、财富、关系、装备皆不带入来世，只留一线机缘。此操作不可逆。</p>' });
@@ -3005,7 +3204,8 @@ function tabWorld(el) {
   const w = S.world, c = S.char;
   el.innerHTML = `<div class="card"><h2>${esc(c.location)} · 南境第${w.day}日（tick ${w.tick}）</h2>
     ${imgHtml(w.placeVisuals?.[c.location] || PLACE_VISUAL[c.location], c.location + '场景', 'scene-img')}
-    <details><summary>南境全景</summary>${imgHtml('scene_nanjing', '南境全景', 'scene-img')}</details>
+    <div class="row"><button class="btn small" data-panorama type="button">南境全景（弹窗）</button>
+    ${S.systems ? '<button class="btn small" data-systems type="button">系统目录（弹窗）</button>' : ''}</div>
     ${w.ambient.length ? w.ambient.map(e => `<span class="tag gold">${esc(e.place)}「${esc(e.name)}」${esc(e.effect)}</span>`).join('') : '<span class="muted">此刻南境平静</span>'}
     ${caravanHtml(w.caravan)}
     ${w.auction ? `<p class="muted">拍卖行第 ${w.auction.cycle} 期 · 落槌 tick ${w.auction.endsTick}（还剩 ${Math.max(0, w.auction.endsTick - w.tick)} tick）· 入口见「拍卖行」页签。${esc(w.auction.note || '')}</p>` : ''}
@@ -3026,14 +3226,11 @@ function tabWorld(el) {
     <h3>委托竞争记录</h3><div class="log">${(w.questCompetition || []).slice(-8).reverse().map(r =>
       `[${r.tick}] ${esc(r.note)}`).join('<br>') || '暂无'}</div>
     <h3>世界事件因果</h3><div class="log">${w.ambientHistory.slice(-8).reverse().map(h => `[${h.tick}] ${esc(h.place)}「${esc(h.event)}」${esc(h.change)}：${esc(h.effect)}`).join('<br>') || '暂无'}</div>
-    ${S.systems ? `<details class="family"><summary>系统目录（/systems）</summary>
-      <div class="log">委托 ${S.systems.quests?.length ?? 0} 条（${Object.values(S.systems.questKinds || {}).join('/')}）·
-      对话话题 ${S.systems.dialogueTopics?.length ?? 0} · 宗门职位 ${(S.systems.sectRanks || []).map(r => esc(r.rank)).join('→')} ·
-      任务链 ${S.systems.sectChain?.length ?? 0} 步 · 藏经阁 ${S.systems.sectLibrary?.length ?? 0} 部 ·
-      宗门事件 ${S.systems.sectEvents?.length ?? 0} 种<br>
-      经济：${esc(S.systems.economy?.priceModel || '')}；${esc(S.systems.economy?.auction?.note || '')}；${esc(S.systems.economy?.consign?.note || '')}<br>
-      生产：${esc(S.systems.productionDeep?.research?.note || '')}；词条判定 ${S.systems.productionDeep?.affixRate ?? ''}%</div></details>` : ''}
     </div>`;
+  el.querySelector('[data-panorama]')?.addEventListener('click', () =>
+    openInfo({ id:'panorama', title:'南境全景', visual:'scene_nanjing', visualAlt:'南境全景', html:() => '<p class="muted">青岚洲南境五地：石溪村、顾氏旧宅、栖霞门外院、白石驿道、赤砂关外。</p>' }));
+  el.querySelector('[data-systems]')?.addEventListener('click', () => { const sys = S.systems;
+    openInfo({ id:'systems-info', title:'系统目录', html:() => `<div class="log">委托 ${sys.quests?.length ?? 0} 条 · 对话话题 ${sys.dialogueTopics?.length ?? 0} · 宗门职位 ${(sys.sectRanks || []).map(r => esc(r.rank)).join('→')} · 任务链 ${sys.sectChain?.length ?? 0} 步 · 藏经阁 ${sys.sectLibrary?.length ?? 0} 部 · 宗门事件 ${sys.sectEvents?.length ?? 0} 种<br>经济：${esc(sys.economy?.priceModel || '')}<br>生产：${esc(sys.productionDeep?.research?.note || '')}</div>` }); });
 }
 function tribRiskHtml(risk, c) {
   if (!risk) return '';
