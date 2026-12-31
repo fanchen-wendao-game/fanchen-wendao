@@ -1562,7 +1562,7 @@ async function showChildhoodSequence(origin,step) {
   if(!scene||!Array.isArray(scene.options)||!scene.options.length){showToast('童年剧情资料不完整，未跳过未完成选择');return;}
   const options=scene.options.map((o,i)=>({choice_id:String(i),text:o.text}));
   openChoiceDialogue('童年 · '+(step+1)+'/3 · '+scene.title,'<p>'+escapeHtml(scene.text||'')+'</p>',options,async choice=>{
-    const result=await api('/childhood',{characterId,option:Number(choice)});
+    const result=await api('/childhood',{characterId,option:Number(choice),requestId:'step_'+step});
     if(!result.j?.ok){closeDialogue();showToast(result.j?.error||'童年选择未能结算');return;}
     closeDialogue();
     const outcome=result.j.outcome?.text||'你的选择将成为这一世的起点。';
