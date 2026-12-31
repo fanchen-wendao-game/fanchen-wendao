@@ -5283,9 +5283,29 @@ function createEdgeHandler({ env, fetchImpl = globalThis.fetch, platform = webcr
     if (characters.length) await rest('POST', 'characters', '', characters, 'resolution=merge-duplicates,return=minimal');
   }
 
+  // 镜像采用可重试的两阶段提交：快照先写入_pending标记，再幂等更新拆表镜像，最后清标记。
+  // 若进程在中途退出，下一请求先恢复镜像，不会把半完成写入当成完整成功。
+  async function clearMirrorPending(db, expectedVersion, expectedTick) {
+    const next = { ...db, _version: expectedVersion + 1 };
+    delete next._mirror_pending;
+    const rows = await rest('PATCH', 'game_state',
+      `id=eq.main&world_tick=eq.${expectedTick}&state->>_version=eq.${expectedVersion}&state->>_mirror_pending=eq.true`,
+      { state: next }, 'return=representation');
+    if (!rows || rows.length === 0) return false;
+    Object.assign(db, next);
+    return true;
+  }
+
+  async function recoverMirrorPending(row) {
+    if (!row?.state?._mirror_pending) return true;
+    await persistMirrors(row.state);
+    return clearMirrorPending(row.state, row.state._version, row.world_tick);
+  }
+
   // 条件写回快照：成功 true；版本冲突（0 行/首插 409）false，调用方重读重放
   async function persistCas(db, base) {
     db._version = base.version + 1;
+    db._mirror_pending = true;
     if (!base.exists) {
       try {
         await rest('POST', 'game_state', '',
@@ -5304,6 +5324,8 @@ function createEdgeHandler({ env, fetchImpl = globalThis.fetch, platform = webcr
       if (!rows || rows.length === 0) return false;
     }
     await persistMirrors(db);
+    if (!await clearMirrorPending(db, db._version, db.world.tick))
+      throw new Error('镜像已写入，但清理待同步标记时发生并发冲突；下次请求将自动核对恢复');
     return true;
   }
 
@@ -5363,6 +5385,10 @@ function createEdgeHandler({ env, fetchImpl = globalThis.fetch, platform = webcr
 
       for (let attempt = 0; ; attempt++) {
         const row = await loadRow();
+        // 恢复上次快照已提交但拆表镜像尚未全部完成的写入；失败时不执行新游戏操作。
+        if (row?.state?._mirror_pending) {
+          if (!await recoverMirrorPending(row)) continue;
+        }
         const initialDb = row ? row.state : null;
         const base = {
           exists: !!row,
