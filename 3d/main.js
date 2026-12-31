@@ -435,6 +435,33 @@ for(const b of SCENE.buildings){
     }
     geo.computeVertexNormals();return geo;
   }
+  const windMaterials=[];
+  function windMaterial(color){
+    const material=mat(color);
+    material.onBeforeCompile=shader=>{
+      shader.uniforms.uBreezeTime={value:0};
+      shader.vertexShader=shader.vertexShader.replace(
+        '#include <common>',
+        '#include <common>\\nuniform float uBreezeTime;'
+      );
+      shader.vertexShader=shader.vertexShader.replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+          float windHeight=max(0.0,position.y);
+          float windPhase=uBreezeTime*1.15+position.x*0.7+position.z*0.45;
+          #ifdef USE_INSTANCING
+            windPhase+=instanceMatrix[3].x*0.19+instanceMatrix[3].z*0.13;
+          #endif
+          transformed.x+=sin(windPhase)*0.055*windHeight;
+          transformed.z+=cos(windPhase*0.83)*0.026*windHeight;
+        `
+      );
+      material.userData.windUniform=shader.uniforms.uBreezeTime;
+    };
+    material.customProgramCacheKey=()=> 'fc-wind-v1';
+    windMaterials.push(material);
+    return material;
+  }
   function irregularRockGeometry(radius,seed){
     const geo=new THREE.IcosahedronGeometry(radius,2),p=geo.attributes.position;
     for(let i=0;i<p.count;i++){
@@ -468,14 +495,14 @@ for(const b of SCENE.buildings){
   const broad=pines.filter((t,i)=>i%3===0);
   const broadList=[];for(const t of broad){broadList.push({...t,dx:0,dy:5.2,r:1.5});
     broadList.push({...t,dx:0.9,dy:4.4,r:1.05});broadList.push({...t,dx:-0.9,dy:4.6,r:1.1});}
-  mk(leafG,mat(0xffffff),broadList,t=>{dummy.position.set(t.x+t.dx*t.s,heightAt(t.x,t.z)+t.dy*t.s,t.z);
+  mk(leafG,windMaterial(0xffffff),broadList,t=>{dummy.position.set(t.x+t.dx*t.s,heightAt(t.x,t.z)+t.dy*t.s,t.z);
     dummy.scale.set(t.s*t.r,t.s*t.r*0.78,t.s*t.r);dummy.rotation.set(0,t.x,0);},
     [0x5d8a4c,0x6d9a54,0x527e44,0x7aa85e]);
-  mk(bamG,bamM,bams,t=>{dummy.position.set(t.x,heightAt(t.x,t.z)+3.1*t.s,t.z);
+  mk(bamG,windMaterial(0x6d9a5c),bams,t=>{dummy.position.set(t.x,heightAt(t.x,t.z)+3.1*t.s,t.z);
     dummy.scale.setScalar(t.s);dummy.rotation.set(0.04,0,0.03);});
   // 竹叶簇（每竿两簇，错落）
   const leafList=[];for(const t of bams){leafList.push({...t,dy:5.6,dx:0.3});leafList.push({...t,dy:4.6,dx:-0.35});}
-  mk(leafG,mat(0xffffff),leafList,t=>{dummy.position.set(t.x+t.dx*t.s,heightAt(t.x,t.z)+t.dy*t.s,t.z);
+  mk(leafG,windMaterial(0xffffff),leafList,t=>{dummy.position.set(t.x+t.dx*t.s,heightAt(t.x,t.z)+t.dy*t.s,t.z);
     dummy.scale.set(t.s*1.15,t.s*0.62,t.s*1.15);dummy.rotation.set(0,t.x*2,0);},[0x5d8f4e,0x6d9c58,0x527f46]);
   mk(irregularRockGeometry(0.9,4.6),texMat(TEX.stone,0xc2c6bc),rocks,t=>{
     dummy.position.set(t.x,heightAt(t.x,t.z)+0.32*t.s,t.z);
@@ -1037,6 +1064,7 @@ function loop(now){
   } else if(!dialogueOpen){ const st=interactionState(player);
     if(st.canInteract){promptEl.textContent=`💬 ${st.prompt}（点此或按E）`;promptEl.classList.add('show');}
     else promptEl.classList.remove('show'); }
+  for(const wm of windMaterials){const u=wm.userData.windUniform;if(u)u.value=now/1000;}
   waterMesh.position.y=-1.15+Math.sin(now/1400)*0.025;
   if(waterMesh.userData.shader)waterMesh.userData.shader.uniforms.uTime.value=now/1000;
   if(waterMesh.userData.tex)waterMesh.userData.tex.offset.y=(now/26000)%1; // 水纹缓流
