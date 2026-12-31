@@ -783,6 +783,25 @@ function mergeStatic(group){
     group.add(merged);
   }
 }
+function makeNpcQuestMarker(){
+  const c=document.createElement('canvas');c.width=256;c.height=72;
+  const ctx=c.getContext('2d');
+  const texture=new THREE.CanvasTexture(c);
+  const sprite=new THREE.Sprite(new THREE.SpriteMaterial({map:texture,transparent:true,depthTest:false}));
+  sprite.scale.set(2.35,0.66,1);sprite.position.y=0;
+  sprite.userData.setState=(label,tone)=>{
+    ctx.clearRect(0,0,256,72);
+    const palette={main:['rgba(113,65,32,.94)','#ffe8ad'],ready:['rgba(39,104,75,.94)','#e1ffed'],side:['rgba(53,79,111,.92)','#e4f0ff'],done:['rgba(75,75,75,.82)','#eeeeee']};
+    const p=palette[tone]||palette.side;
+    ctx.fillStyle='rgba(15,20,18,.28)';ctx.beginPath();ctx.roundRect(12,8,232,56,22);ctx.fill();
+    ctx.fillStyle=p[0];ctx.beginPath();ctx.roundRect(8,4,232,56,22);ctx.fill();
+    ctx.strokeStyle='rgba(255,244,216,.5)';ctx.lineWidth=2;ctx.stroke();
+    ctx.fillStyle=p[1];ctx.font='bold 28px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(label,124,33,210);
+    texture.needsUpdate=true;sprite.visible=!!label;
+  };
+  sprite.userData.setState('', 'side');
+  return sprite;
+}
 function makeLabel(text){
   const c=document.createElement('canvas');c.width=256;c.height=64;
   const ctx=c.getContext('2d');ctx.font='bold 32px sans-serif';ctx.textAlign='center';
@@ -801,8 +820,9 @@ const npcMeshes=SCENE.npcs.map(n=>{
   const p=makeCharacter(n.person_id);
   p.group.position.set(n.x,heightAt(n.x,n.z),n.z); p.group.rotation.y=n.heading;
   const label=makeLabel(n.name); label.position.y=p.spec.height+0.55; label.scale.set(2.6,0.65,1);
+  const questMarker=makeNpcQuestMarker();questMarker.position.y=p.spec.height+1.35;p.group.add(questMarker);
   p.group.add(label); debugLabels.push(label); mergeStatic(p.group); scene.add(p.group);
-  return {...p,def:n};
+  return {...p,def:n,questMarker};
 });
 
 // ---- 状态与输入（手机摇杆为主：左半屏触摸唤出液态玻璃小摇杆，松手隐藏；默认奔跑无奔跑键）----
@@ -992,6 +1012,23 @@ function renderTasks() {
     '<div class="task-list-label">任务记录</div>' + (taskRows || '暂无任务');
   taskListEl.querySelectorAll('.task[data-task]').forEach(el =>
     el.addEventListener('click', () => startTravel(el.dataset.task)));
+  // 将当前角色存档中的任务状态映射到对应NPC头顶标记；不依赖额外后端字段。
+  const byPerson=new Map();
+  for(const task of storyState.tasks){
+    const personId=task?.objective?.target?.person_id;
+    if(!personId)continue;
+    const prev=byPerson.get(personId);
+    const rank={ready:0,active:1,available:2,completed:3,locked:4};
+    if(!prev||(rank[task.state]??9)<(rank[prev.state]??9))byPerson.set(personId,task);
+  }
+  for(const npc of npcMeshes){
+    const task=byPerson.get(npc.def.person_id);
+    if(!task){npc.questMarker.userData.setState('','side');continue;}
+    if(task.state==='completed'){npc.questMarker.userData.setState('已完成','done');continue;}
+    if(task.state==='locked'){npc.questMarker.userData.setState('尚未解锁','side');continue;}
+    const label=task.state==='ready'?'待交付':task.state==='active'?'主线目标':'可接任务';
+    npc.questMarker.userData.setState(label,task.state==='ready'?'ready':task.category==='mainline'?'main':'side');
+  }
 }
 const taskbarEl = document.getElementById('taskbar');
 taskbarEl.classList.add('is-collapsed');
