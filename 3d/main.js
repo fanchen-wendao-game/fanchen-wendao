@@ -1020,19 +1020,45 @@ function openChoiceDialogue(title, bodyHtml, choices, onChoice) {
   document.getElementById('dlgBody').innerHTML = bodyHtml +
     choices.map(c => `<button class="choicebtn" data-choice="${c.choice_id}">${c.text}</button>`).join('');
   dlgEl.classList.add('show'); promptEl.classList.remove('show');
-  dlgEl.querySelectorAll('.choicebtn').forEach(b =>
-    b.addEventListener('click', () => onChoice(b.dataset.choice)));
+  // 同一弹窗只允许提交一次，防止连续点击造成重复结算/重复请求。
+  let choosing = false;
+  const buttons = [...dlgEl.querySelectorAll('.choicebtn')];
+  buttons.forEach(b => b.addEventListener('click', async () => {
+    if (choosing) return;
+    choosing = true;
+    buttons.forEach(btn => { btn.disabled = true; });
+    try {
+      await onChoice(b.dataset.choice);
+    } catch (err) {
+      choosing = false;
+      buttons.forEach(btn => { btn.disabled = false; });
+      showToast('操作未完成，请重试');
+      console.error('dialogue choice failed', err);
+    }
+  }));
 }
 function showRoadEvent(ev) {
   showToast('途中：' + ev.title);
+  const resumeTaskId = travel.task?.task_id || null;
   openChoiceDialogue(ev.title, `<p>${ev.scene}</p>`, ev.choices, async (choiceId) => {
     const r = await api('/story/event', { characterId, op:'resolve', choice_id: choiceId,
       requestId: 'road_' + travelId + '_' + checkpointIndex });
+    if (!r.j?.ok) {
+      closeDialogue();
+      showToast(r.j?.error || '途中事件处理失败，赶路已暂停');
+      return;
+    }
     closeDialogue();
     showToast(r.j.result_text || '已处理');
     if (r.j.story) { storyState = r.j.story; renderTasks(); }
-    // 处理完可继续赶路：重新规划
-    if (travel.task) startTravel(travel.task.task_id);
+    // 只有服务端返回的最新任务仍可执行时才恢复赶路，避免追踪已完成/锁定任务。
+    const next = storyState?.tasks?.find(t => t.task_id === resumeTaskId);
+    if (resumeTaskId && next && ['active','ready','available'].includes(next.state)) {
+      await startTravel(resumeTaskId);
+    } else {
+      travel.cancel();
+      travelBarEl.style.display = 'none';
+    }
   });
 }
 async function onArriveCheck() {
