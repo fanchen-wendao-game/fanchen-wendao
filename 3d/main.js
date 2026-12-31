@@ -1698,8 +1698,8 @@ window.__perf={fps:0,frameMs:0,drawCalls:0,triangles:0};
 function loop(now){
   requestAnimationFrame(loop);
   const t0=performance.now();
-  updateTribulationVisual(dt,now);
   const dt=Math.min(0.05,(now-last)/1000);last=now;
+  updateTribulationVisual(dt,now);
   fpsN++;fpsT+=dt;if(fpsT>=0.5){fps=Math.round(fpsN/fpsT);fpsN=0;fpsT=0;}
   const kbF=(keys.KeyW||keys.ArrowUp?1:0)-(keys.KeyS||keys.ArrowDown?1:0)-dirInput.y;
   const kbS=(keys.KeyD||keys.ArrowRight?1:0)-(keys.KeyA||keys.ArrowLeft?1:0)+dirInput.x;
