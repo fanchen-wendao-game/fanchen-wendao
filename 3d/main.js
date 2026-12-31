@@ -950,6 +950,8 @@ if(CHARACTER_ASSET_SPECS.player.url) attachCharacterAsset(playerMesh,CHARACTER_A
 const playerBlob=blobShadow(SCENE.spawn.x,SCENE.spawn.z,0.62,0.62); // 角色接触阴影随行
 const npcMeshes=SCENE.npcs.map(n=>{
   const p=makeCharacter(n.person_id);
+  const assetSpec=CHARACTER_ASSET_SPECS[n.person_id]||CHARACTER_ASSET_SPECS.villager;
+  if(assetSpec?.url) attachCharacterAsset(p,assetSpec,assetPipeline);
   p.group.position.set(n.x,heightAt(n.x,n.z),n.z); p.group.rotation.y=n.heading;
   const label=makeLabel(n.name); label.position.y=p.spec.height+0.55; label.scale.set(2.6,0.65,1);
   const questMarker=makeNpcQuestMarker();questMarker.position.y=p.spec.height+1.35;p.group.add(questMarker);
