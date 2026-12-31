@@ -997,6 +997,8 @@ async function startTravel(taskId) {
   if (dialogueOpen || battleState) return;
   const route = travel.plan(task, player);
   if (!route.ok) { showToast(route.reason || '路线不可达'); return; }
+  // 登录状态下先暂停本地自动移动，等待服务端确认后再启动。
+  if (token && characterId) travel.set('PAUSED', '等待服务端确认赶路');
   const requestTravelId = 'travel_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
   travelId = requestTravelId;
   checkpointIndex = 0;
