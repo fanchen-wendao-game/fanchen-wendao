@@ -421,6 +421,7 @@ for(const b of SCENE.buildings){
   im.castShadow=true;scene.add(im);
 }
 // ---- 植被/岩石 ----
+const windMaterials=[];
 {
   const {trees,rocks}=scatter();
   // 松：弯曲主干+三层错落树冠（实例色差）；竹：竿+叶簇；岩石：石纹+苔色差
@@ -435,7 +436,6 @@ for(const b of SCENE.buildings){
     }
     geo.computeVertexNormals();return geo;
   }
-  const windMaterials=[];
   function windMaterial(color){
     const material=mat(color);
     material.onBeforeCompile=shader=>{
