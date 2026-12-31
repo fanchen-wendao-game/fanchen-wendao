@@ -2869,13 +2869,40 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
     e.monsters ||= {}; e.dropLog ||= []; e.encounterLog ||= [];
     if (e.battle3d === undefined) e.battle3d = null;
     for (const sp of MONSTER_SPAWNS) {
+      const def = MONSTER_SPECIES[sp.species_id];
       if (!e.monsters[sp.monster_id]) {
-        const def = MONSTER_SPECIES[sp.species_id];
         e.monsters[sp.monster_id] = { monster_id:sp.monster_id, species_id:sp.species_id, habitat_id:sp.habitat_id,
           current_state: def.activity_period === 'night' ? 'rest' : 'forage',
           x:sp.x, z:sp.z, home_x:sp.x, home_z:sp.z, heading:0, hp:def.attributes.hp, maxHp:def.attributes.hp,
           alert:0, aggro:false, known_level:0, observed:false, identified:false,
           defeated_count:0, last_outcome:null, respawn_at_tick:null, waypoint:null, state_since_tick:db.world.tick };
+      }
+      // 旧版本存档可能缺字段或残留未知状态；只修复结构异常，不重置有效的生态进度。
+      const m = e.monsters[sp.monster_id];
+      m.monster_id = sp.monster_id; m.species_id = sp.species_id; m.habitat_id = sp.habitat_id;
+      m.home_x = Number.isFinite(m.home_x) ? m.home_x : sp.x;
+      m.home_z = Number.isFinite(m.home_z) ? m.home_z : sp.z;
+      if (!Number.isFinite(m.x) || m.x < -76 || m.x > 76) m.x = m.home_x;
+      if (!Number.isFinite(m.z) || m.z < -76 || m.z > 76) m.z = m.home_z;
+      m.heading = Number.isFinite(m.heading) ? m.heading : 0;
+      m.maxHp = Number.isFinite(m.maxHp) && m.maxHp > 0 ? m.maxHp : def.attributes.hp;
+      m.hp = Number.isFinite(m.hp) ? Math.max(0, Math.min(m.maxHp, m.hp)) : m.maxHp;
+      m.current_state = MONSTER_STATES.includes(m.current_state) ? m.current_state
+        : (def.activity_period === 'night' ? 'rest' : 'forage');
+      m.alert = Number.isFinite(m.alert) ? Math.max(0, m.alert) : 0;
+      m.aggro = m.aggro === true;
+      m.known_level = Number.isFinite(m.known_level) ? Math.max(0, Math.min(2, Math.floor(m.known_level))) : 0;
+      m.observed = m.observed === true; m.identified = m.identified === true;
+      m.defeated_count = Number.isFinite(m.defeated_count) ? Math.max(0, Math.floor(m.defeated_count)) : 0;
+      m.respawn_at_tick = Number.isFinite(m.respawn_at_tick) ? m.respawn_at_tick : null;
+      m.state_since_tick = Number.isFinite(m.state_since_tick) ? m.state_since_tick : db.world.tick;
+      if (!m.waypoint || !Number.isFinite(m.waypoint.x) || !Number.isFinite(m.waypoint.z)) m.waypoint = null;
+      if (m.current_state === 'dead' || m.current_state === 'gone') {
+        m.hp = 0;
+        if (m.respawn_at_tick === null) m.respawn_at_tick = db.world.tick + def.respawn_rule.ticks;
+      } else if (m.hp <= 0) {
+        m.hp = m.maxHp; m.aggro = false; m.respawn_at_tick = null;
+        m.current_state = def.activity_period === 'night' ? 'rest' : 'forage';
       }
     }
     return e;
