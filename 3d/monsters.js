@@ -96,29 +96,54 @@ export function makeMonster(visual) {
   return { group: g, body, head, legs, wings, visual, deadT: 0, state: 'forage', speed: 0 };
 }
 export function animateMonster(m, state, speed, dt, t) {
-  m.state = state; m.speed = speed;
+  const safeDt = Math.min(Math.max(dt || 0, 0), 0.05);
+  if (m.state !== state) {
+    m.previousState = m.state;
+    m.state = state;
+    m.stateElapsed = 0;
+    if (state === 'hurt') m.hitPulse = 1;
+    if (state === 'dead') m.deadT = 0;
+  } else m.stateElapsed = (m.stateElapsed || 0) + safeDt;
+  m.speed = speed;
   const moving = speed > 0.15;
   const run = state === 'flee' || state === 'approach' || state === 'attack';
   const freq = run ? 11 : 6.5, amp = moving ? (run ? 0.72 : 0.42) : 0;
   m.legs.forEach((leg, i) => {
-    leg.rotation.x = Math.sin(t * freq + (i % 2) * Math.PI + (i > 1 ? Math.PI : 0)) * amp;
+    const phase = (i % 2) * Math.PI + (i > 1 ? Math.PI : 0);
+    const gait = Math.sin(t * freq + phase) * amp;
+    leg.rotation.x += (gait - leg.rotation.x) * Math.min(1, safeDt * 12);
   });
   m.wings.forEach((w, i) => {
-    w.rotation.z = (i ? -1 : 1) * (moving || state === 'attack' ? Math.sin(t * 14) * 0.65 : 0.12 + Math.sin(t * 1.6) * 0.05);
+    const flap = moving || state === 'attack' ? Math.sin(t * 14) * 0.65 : 0.12 + Math.sin(t * 1.6) * 0.05;
+    w.rotation.z += ((i ? -1 : 1) * flap - w.rotation.z) * Math.min(1, safeDt * 10);
   });
   const headPitch = state === 'forage' ? 0.55 + Math.sin(t * 1.8) * 0.18
     : state === 'alert' || state === 'detected' ? -0.28
     : state === 'attack' ? 0.3 + Math.abs(Math.sin(t * 7)) * 0.35
-    : state === 'rest' ? 0.38 : 0.02;
-  m.head.rotation.x += (headPitch - m.head.rotation.x) * Math.min(1, dt * 7);
-  m.body.position.y = moving ? Math.abs(Math.sin(t * freq)) * 0.07 : Math.sin(t * 1.7) * 0.02;
-  m.body.rotation.z = state === 'hurt' ? Math.sin(t * 40) * 0.08 : m.body.rotation.z * 0.8;
-  if (state === 'dead' || state === 'gone') {
-    m.deadT = Math.min(1, m.deadT + dt * 1.6);
-    m.body.rotation.z = m.deadT * 1.35;
-    m.body.position.y = -m.deadT * 0.22;
-    m.group.visible = state !== 'gone';
+    : state === 'rest' ? 0.38 : state === 'hurt' ? -0.42 : state === 'dead' ? 0.72 : 0.02;
+  m.head.rotation.x += (headPitch - m.head.rotation.x) * Math.min(1, safeDt * 9);
+  const bob = moving ? Math.abs(Math.sin(t * freq)) * 0.07 : Math.sin(t * 1.7) * 0.02;
+  const lunge = state === 'attack' ? Math.sin(Math.min(1, (m.stateElapsed || 0) / 0.42) * Math.PI) * 0.2 : 0;
+  m.body.position.z += (lunge - m.body.position.z) * Math.min(1, safeDt * 12);
+  if (state === 'dead') {
+    m.deadT = Math.min(1, (m.deadT || 0) + safeDt * 1.35);
+    m.body.rotation.z += (1.25 * m.deadT - m.body.rotation.z) * Math.min(1, safeDt * 8);
+    m.body.position.y += (-0.22 * m.deadT - m.body.position.y) * Math.min(1, safeDt * 8);
+    m.group.visible = true;
+  } else if (state === 'gone') {
+    m.group.visible = false;
   } else {
-    m.deadT = 0; m.group.visible = true;
+    m.deadT = 0;
+    m.body.position.y += (bob - m.body.position.y) * Math.min(1, safeDt * 10);
+    if (state === 'hurt') {
+      m.hitPulse = Math.max(0, (m.hitPulse || 0) - safeDt * 2.8);
+      const recoil = Math.sin((1 - m.hitPulse) * Math.PI) * 0.22 * m.hitPulse;
+      m.body.rotation.x += (recoil - m.body.rotation.x) * Math.min(1, safeDt * 16);
+      m.body.rotation.z += (Math.sin(t * 40) * 0.045 * m.hitPulse - m.body.rotation.z) * Math.min(1, safeDt * 14);
+    } else {
+      m.body.rotation.x += (0 - m.body.rotation.x) * Math.min(1, safeDt * 8);
+      m.body.rotation.z += (0 - m.body.rotation.z) * Math.min(1, safeDt * 8);
+    }
+    m.group.visible = true;
   }
 }
