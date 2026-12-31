@@ -2924,7 +2924,11 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
       const distHome = Math.hypot(m.home_x - m.x, m.home_z - m.z);
       const night = isNightTick();
       const active = def.activity_period === 'night' ? night : !night;
-      if (!active && !m.aggro && distP > def.detection_range) { setMonsterState(m, 'rest'); continue; } // 休息中被接近会惊醒
+      // 昼夜休息只冻结日常游荡；逃跑和返巢属于已触发的生态行为，不应因进入休息时段而卡住。
+      if (!active && !m.aggro && distP > def.detection_range
+        && !['flee','return'].includes(m.current_state)) {
+        setMonsterState(m, 'rest'); continue;
+      } // 休息中被接近会惊醒
       if (m.current_state === 'rest') setMonsterState(m, 'forage');
       // 感知：警戒圈先 alert，侦测圈确认 detected；玩家在安全区内不追入
       if (playerPos && !inSafeZone(playerPos.x, playerPos.z)) {
