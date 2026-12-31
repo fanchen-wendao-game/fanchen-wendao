@@ -1910,7 +1910,8 @@ async function battleAct(action) {
   const afterPlayerHp = Number(settledBattle?.player?.hp);
   const afterMonsterHp = Number(settledBattle?.monster?.hp);
   // 仅在服务端确认妖兽气血下降时显示命中反馈；未命中不生成命中特效。
-  if (Number.isFinite(beforeMonsterHp) && Number.isFinite(afterMonsterHp) &&
+  if (['skill', 'artifact'].includes(action) &&
+      Number.isFinite(beforeMonsterHp) && Number.isFinite(afterMonsterHp) &&
       afterMonsterHp < beforeMonsterHp && settledBattle?.monster) {
     const impactKind = action === 'artifact' ? 'artifact' : 'skill';
     spawnCombatImpact(impactKind, settledBattle.monster.x, settledBattle.monster.z);
