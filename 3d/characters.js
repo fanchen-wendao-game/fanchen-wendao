@@ -162,15 +162,15 @@ export function makeCharacter(id){
     const side=s<0?'L':'R';
     const shoulder=new THREE.Group(); shoulder.position.set(s*0.23*u*b,0.44*u,0); spine.add(shoulder);
     shoulder.add(sph(0.105*u*b,robe,0,0,0));                            // 肩/袖头
-    const upper=lathe([[0.07*u*b,-0.36*u],[0.095*u*b,-0.28*u],[0.12*u*b,-0.12*u],[0.105*u*b,0.02*u],[0.075*u*b,0.10*u]],robe,0,-0.12*u,0,16);shoulder.add(upper); // 肩宽袖窄、袖口外展
+    const upper=lathe([[0.075*u*b,-0.37*u],[0.09*u*b,-0.32*u],[0.115*u*b,-0.24*u],[0.13*u*b,-0.13*u],[0.12*u*b,-0.04*u],[0.095*u*b,0.07*u],[0.075*u*b,0.11*u]],robe,0,-0.12*u,0,24);shoulder.add(upper); // 肩部饱满、肘部收束、袖口自然外展
     shoulder.add(cyl(0.118*u*b,0.122*u*b,0.05*u,trim,0,-0.33*u,0)); // 袖口滚边
     const elbow=new THREE.Group(); elbow.position.y=-0.36*u; shoulder.add(elbow);
-    elbow.add(cyl(0.055*u,0.065*u,0.30*u,sp.accessory==='wrist'?mat(0x5a6e7e):inner,0,-0.14*u,0));
+    elbow.add(lathe([[0.052*u,-0.31*u],[0.058*u,-0.25*u],[0.066*u,-0.13*u],[0.061*u,-0.04*u],[0.052*u,0.02*u]],sp.accessory==='wrist'?mat(0x5a6e7e):inner,0,-0.02*u,0,16));
     const hand=sph(0.062*u,skin,0,-0.33*u,0,0.85,1.15,0.9); elbow.add(hand);
     const hip=new THREE.Group(); hip.position.set(s*0.11*u*b,-0.06*u,0); hips.add(hip);
-    hip.add(cyl(0.085*u*b,0.07*u,0.40*u,pants,0,-0.20*u,0));
+    hip.add(lathe([[0.068*u,-0.42*u],[0.074*u,-0.34*u],[0.088*u,-0.20*u],[0.092*u,-0.08*u],[0.082*u,0.02*u]],pants,0,-0.18*u,0,18));
     const knee=new THREE.Group(); knee.position.y=-0.42*u; hip.add(knee);
-    knee.add(cyl(0.06*u,0.05*u,0.38*u,pants,0,-0.18*u,0));
+    knee.add(lathe([[0.047*u,-0.38*u],[0.052*u,-0.29*u],[0.061*u,-0.14*u],[0.064*u,-0.04*u],[0.055*u,0.02*u]],pants,0,-0.17*u,0,18));
     const shoe=box(0.11*u,0.07*u,0.24*u,mat(sp.shoe),0,-0.40*u,0.05*u); knee.add(shoe);
     const toe=cone(0.055*u,0.12*u,mat(sp.shoe),0,-0.40*u,0.20*u); toe.rotation.x=Math.PI/2; knee.add(toe);
     joints['shoulder'+side]=shoulder; joints['elbow'+side]=elbow;
