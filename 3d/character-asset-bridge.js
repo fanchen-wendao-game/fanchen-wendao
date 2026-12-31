@@ -78,6 +78,47 @@ export async function attachCharacterAsset(character, spec, pipeline) {
   }
 }
 
+export function setCharacterAssetState(character, stateName, fade = 0.12) {
+  const state = characterStates.get(character);
+  if (!state) return { status: 'unavailable', reason: '正式骨骼动画尚未加载' };
+  const patterns = {
+    idle: /idle|stand|breath/i, walk: /walk|walking/i, run: /run|sprint/i,
+    talk: /talk|speak|gesture/i, attack: /attack|strike|slash/i,
+    hit: /hit|hurt|damage/i, death: /death|die|dead/i
+  };
+  const clip = findClip(state.animations, state.spec.animations?.[stateName], patterns[stateName] || new RegExp(stateName, 'i'));
+  if (!clip) return { status: 'missing-clip', state: stateName };
+  const next = state.mixer.clipAction(clip);
+  next.reset().setEffectiveTimeScale(1).setEffectiveWeight(1);
+  if (['attack', 'hit', 'death'].includes(stateName)) {
+    next.setLoop(THREE.LoopOnce, 1);
+    next.clampWhenFinished = stateName === 'death';
+  } else {
+    next.setLoop(THREE.LoopRepeat, Infinity);
+    next.clampWhenFinished = false;
+  }
+  next.play();
+  if (state.activeAction && state.activeAction !== next) state.activeAction.crossFadeTo(next, Math.max(0, fade), false);
+  state.activeAction = next;
+  state.activeName = stateName;
+  state.requestedState = stateName;
+  if (!state.finishedListener) {
+    state.finishedListener = event => {
+      if (event.action !== state.activeAction || state.activeName === 'death') return;
+      state.activeName = '';
+      state.requestedState = null;
+    };
+    state.mixer.addEventListener('finished', state.finishedListener);
+  }
+  return { status: 'playing', state: stateName, clip: clip.name };
+}
+
+export function getCharacterAssetState(character) {
+  const state = characterStates.get(character);
+  return state ? { status: 'ready', active: state.activeName, clips: state.animations.map(c => c.name) }
+    : { status: 'unavailable', reason: '未加载正式骨骼动画' };
+}
+
 function playState(character, stateName, fade = 0.18) {
   const state = characterStates.get(character);
   if (!state || state.activeName === stateName) return;
