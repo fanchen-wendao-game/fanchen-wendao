@@ -3033,8 +3033,10 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
     if (c.battle) return { error:'网格战斗进行中，先完成或撤退' };
     if (c.tribulation) return { error:'渡劫进行中，不能战斗' };
     if (c.personalTick < c.injuredUntil) return { error:'重伤调息中，不能战斗' };
-    if (m.current_state === 'dead' || m.current_state === 'gone') return { error:'该妖兽已不在此地（死亡/离开），不能重复战斗领奖' };
-    if (m.current_state === 'flee') return { error:'该妖兽正在逃离，暂时无法交战；等待其返回或寻找其他目标' };
+    if (m.current_state === 'dead' || m.current_state === 'gone' || m.hp <= 0)
+      return { error:'该妖兽已不在此地（死亡/离开），不能重复战斗领奖' };
+    if (m.current_state === 'flee')
+      return { error:'该妖兽正在逃离，暂时无法交战；等待其返回或寻找其他目标' };
     const def = MONSTER_SPECIES[m.species_id];
     const dist = Math.hypot(playerPos.x - m.x, playerPos.z - m.z);
     if (dist > Math.max(def.detection_range, 14)) return { error:`距离妖兽还有 ${dist.toFixed(1)} 米，走近些再交战` };
