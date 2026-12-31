@@ -100,11 +100,11 @@ export function makeCharacter(id){
   const spine=new THREE.Group(); spine.position.y=0.14*u; spine.rotation.x=sp.hunch||0; hips.add(spine);
   const chest=lathe([[0.12*u*b,0.00*u],[0.16*u*b,0.07*u],[0.19*u*b,0.22*u],[0.205*u*b,0.38*u],[0.16*u*b,0.48*u],[0.10*u*b,0.52*u]],robe,0,0.02*u,0,24);chest.scale.z=0.82;spine.add(chest);
   // 肩披与衣领外层：强调人物轮廓、衣料厚度和身份感
+  const trim=mat(new THREE.Color(sp.robe).multiplyScalar(0.72).getHex());
   const mantle=mesh(mantleGeo(),mat(new THREE.Color(sp.robe).multiplyScalar(0.82).getHex()),0,0.43*u,-0.005*u);
   mantle.scale.set(0.235*u*b,0.17*u,0.19*u);spine.add(mantle);
   const shoulderTrim=cyl(0.205*u*b,0.225*u*b,0.035*u,trim,0,0.40*u,0,24);shoulderTrim.scale.z=0.82;spine.add(shoulderTrim);
   const collar=cone(0.15*u*b,0.20*u,inner,0,0.50*u,0.045*u,12); collar.rotation.x=Math.PI; collar.scale.z=0.7; spine.add(collar); // 交领内衬
-  const trim=mat(new THREE.Color(sp.robe).multiplyScalar(0.72).getHex());
   for(const s of [-1,1]){ const lapel=box(0.05*u,0.34*u,0.02,inner,s*0.07*u*b,0.34*u,0.165*u*b); lapel.rotation.z=s*0.35; spine.add(lapel);
     const edge=box(0.022*u,0.36*u,0.024,trim,s*0.105*u*b,0.335*u,0.168*u*b); edge.rotation.z=s*0.35; spine.add(edge); } // 衣襟滚边
   // 衣纹褶皱（胸腹斜纹+下摆垂纹）
