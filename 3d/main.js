@@ -1853,8 +1853,11 @@ function showEncounter(m) {
     });
 }
 function hpBar(hp, max) {
-  const pct = Math.max(0, Math.min(100, hp / max * 100));
-  return `<div class="hpbar"><i style="width:${pct}%"></i></div>`;
+  // 服务端数值异常或最大气血为0时，血条保持稳定，不输出 NaN/Infinity 样式。
+  const current = Number(hp), maximum = Number(max);
+  const pct = Number.isFinite(current) && Number.isFinite(maximum) && maximum > 0
+    ? Math.max(0, Math.min(100, current / maximum * 100)) : 0;
+  return `<div class="hpbar"><i style="width:${pct.toFixed(2)}%"></i></div>`;
 }
 let battleActionPending = false;
 function showBattle(b) {
