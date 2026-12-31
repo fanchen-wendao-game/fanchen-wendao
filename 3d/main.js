@@ -755,6 +755,44 @@ const windMaterials=[];
   for(let i=0;i<70;i++){const t=tufts[(rnd()*tufts.length)|0];if(t)flowers.push(t);}
   mk(flowerG,mat(0xffffff,0.6),flowers,t=>{dummy.position.set(t.x+0.2,heightAt(t.x,t.z)+0.52*t.s,t.z+0.15);
     dummy.scale.setScalar(1);dummy.rotation.set(0,0,0);},[0xe8c8d8,0xf2e2a0,0xd88a9a,0xf6f0e0]);
+
+  // 灌木群落：圆叶灌丛、低矮铺展灌木、直立蕨丛三种轮廓；全部实例化以控制移动端绘制开销。
+  const shrubSets=[[],[],[]];
+  for(let i=0;i<150;i++){
+    const x=-66+rnd()*132,z=-66+rnd()*132;
+    if(roadFactor(x,z)>0.22||Math.abs(x-SCENE.river.x)<7.5)continue;
+    if(SCENE.buildings.some(b=>Math.abs(x-b.x)<b.w/2+2.2&&Math.abs(z-b.z)<b.d/2+2.2))continue;
+    if(SCENE.fields.some(f=>Math.abs(x-f.x)<f.w/2+1.5&&Math.abs(z-f.z)<f.d/2+1.5))continue;
+    const kind=(rnd()*3)|0;
+    shrubSets[kind].push({x,z,s:0.65+rnd()*0.8,rot:rnd()*Math.PI*2});
+  }
+  const shrubRoundG=organicCanopy(0.82,1.0,23.1,2);
+  const shrubSpreadG=organicCanopy(1.0,0.62,29.4,2);
+  const fernLeafG=organicCanopy(0.34,1.22,34.8,1);
+  const shrubColors=[0x527c43,0x648c4b,0x769b52,0x456f3d,0x83a85b];
+  mk(shrubRoundG,windMaterial(0xffffff),shrubSets[0],t=>{
+    dummy.position.set(t.x,heightAt(t.x,t.z)+0.48*t.s,t.z);dummy.scale.set(t.s,t.s*0.9,t.s);
+    dummy.rotation.set(0,t.rot,0);
+  },shrubColors);
+  mk(shrubSpreadG,windMaterial(0xffffff),shrubSets[1],t=>{
+    dummy.position.set(t.x,heightAt(t.x,t.z)+0.28*t.s,t.z);dummy.scale.set(t.s*1.25,t.s*0.72,t.s);
+    dummy.rotation.set(0,t.rot,0);
+  },[0x5a8145,0x6f9650,0x789e57,0x4a713d]);
+  // 蕨丛由多片倾斜叶片组成，形成不同于球形灌木的放射状剪影。
+  const fernInstances=[];
+  for(const t of shrubSets[2])for(let k=0;k<5;k++)fernInstances.push({...t,k});
+  mk(fernLeafG,windMaterial(0xffffff),fernInstances,t=>{
+    const a=t.rot+t.k*Math.PI*2/5;
+    dummy.position.set(t.x+Math.cos(a)*0.22*t.s,heightAt(t.x,t.z)+0.52*t.s,t.z+Math.sin(a)*0.22*t.s);
+    dummy.scale.set(t.s*0.62,t.s*0.82,t.s*0.5);dummy.rotation.set(Math.sin(a)*0.42,a,-Math.cos(a)*0.42);
+  },[0x648c4c,0x789f59,0x527d43,0x83a85b]);
+  // 少量浆果/野花色点只附着于灌木群落，避免大面积均匀撒点的塑料感。
+  const berryG=new THREE.SphereGeometry(0.075,7,6),berries=[];
+  for(const set of shrubSets)for(const t of set)if(rnd()<0.16)berries.push({...t,dx:(rnd()-0.5)*0.7,dy:0.55+rnd()*0.35,dz:(rnd()-0.5)*0.7});
+  mk(berryG,mat(0xffffff,0.65),berries,t=>{
+    dummy.position.set(t.x+t.dx*t.s,heightAt(t.x,t.z)+t.dy*t.s,t.z+t.dz*t.s);
+    dummy.scale.set(1,1.25,1);dummy.rotation.set(0,0,0);
+  },[0xb45c45,0xd19a54,0x8c9e52]);
 }
 // 静态几何合批：同父级同材质网格合并为1个drawcall（视觉不变，碰撞/导航数据独立不受影响）
 function mergeStatic(group){
