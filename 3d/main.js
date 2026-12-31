@@ -961,6 +961,12 @@ async function loadStory() {
     return;
   }
   storyMeta = m.j;
+  if (token && !characterId) {
+    taskListEl.innerHTML = '<div class="task-list-label">当前账号未能确认有效角色，已停止读取任务；请返回角色选择重新进入。</div>';
+    taskListEl.style.display = 'block';
+    showToast('角色身份未确认，未加载游客任务');
+    return;
+  }
   if (token && characterId) {
     const r = await api(`/story?characterId=${encodeURIComponent(characterId)}`);
     if (!r.j?.ok || !r.j?.story || !Array.isArray(r.j.story.tasks)) {
@@ -970,7 +976,7 @@ async function loadStory() {
       return;
     }
     storyState = r.j.story;
-  } else { // 只有未登录游客才使用本地演示状态，绝不拿游客状态冒充登录存档。
+  } else { // 只有真正未登录的访客才使用本地演示状态。
     storyState = { guest: true, tasks: storyMeta.tasks.map(t => ({ ...t, objective:t.objectives?.[0], state: t.task_id==='task_main_yaoshi_report'||t.task_id==='task_main_bridge_alt' ? 'locked' : 'available', progress: 0 })) };
   }
   renderTasks(); taskListEl.style.display='block'; document.getElementById('taskToggle').textContent='收起';
@@ -1450,10 +1456,16 @@ const statusEl=document.getElementById('status');
 async function initFromServer(){
   if(!token){statusEl.textContent='游客演示（未登录）：位置不存档。';return;}
   try{const r=await fetch(API_CFG.apiUrl('/characters'),{headers:{...(API_CFG.publishableKey?{apikey:API_CFG.publishableKey}:{}),Authorization:'Bearer '+token}});
-    const j=await r.json();const wanted=localStorage.getItem('fc_char');const chars=j.characters||[];const c=chars.find(v=>String(v.id)===String(wanted))||chars[chars.length-1];
-    if(c){characterId=c.id;
-      if(c.pos&&c.pos.place_id===SCENE.place_id){player.x=c.pos.x;player.z=c.pos.z;player.heading=c.pos.heading||0;}
-      statusEl.textContent=`已登录：${c.name} · ${c.location} 位置自动存档`;}
+    const j=await r.json();
+    if(!j?.ok||!Array.isArray(j.characters)){statusEl.textContent='角色列表读取失败：已停止加载角色存档。';return;}
+    const wanted=localStorage.getItem('fc_char');
+    const chars=j.characters;
+    const c=wanted?chars.find(v=>String(v.id)===String(wanted)):chars.length===1?chars[0]:null;
+    if(wanted&&!c){statusEl.textContent='上次选择的角色不属于当前账号或已不可用，请重新选择角色。';return;}
+    if(!c){statusEl.textContent=chars.length?'当前账号有多个角色，请先选择角色。':'当前账号尚无角色，请先创建角色。';return;}
+    characterId=c.id;
+    if(c.pos&&c.pos.place_id===SCENE.place_id){player.x=c.pos.x;player.z=c.pos.z;player.heading=c.pos.heading||0;}
+    statusEl.textContent=`已登录：${c.name} · ${c.location} 位置自动存档`;
   }catch{statusEl.textContent='服务端未连接：本地演示模式';}
 }
 async function savePos(){ if(!token||!characterId)return;
