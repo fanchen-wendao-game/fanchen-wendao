@@ -513,6 +513,30 @@ img.choice-hero::after{content:none}
 @media(max-width:820px){.ow-layout{display:flex;flex-direction:column}.ow-right{display:flex;flex-direction:column;width:100%}.world-map{min-height:220px}}
 
 
+/* v10 mobile world layout + reliable document scrolling */
+html{height:auto;min-height:100%;overflow-x:hidden;overflow-y:auto!important}
+body{height:auto!important;min-height:100dvh;overflow-x:hidden!important;overflow-y:auto!important;position:relative!important;overscroll-behavior-y:auto}
+body.modal-open{overflow:hidden!important}
+#app{height:auto!important;min-height:0!important;overflow:visible!important;max-height:none!important}
+.layout.ow-layout{height:auto!important;min-height:0!important;overflow:visible!important;align-items:start}
+.layout.ow-layout>section{min-width:0}
+.layout.ow-layout>aside.ow-right{min-width:0}
+.map-card{display:block!important;visibility:visible!important;width:100%;order:0}
+.world-map{display:block;width:100%;height:auto;aspect-ratio:1/1;min-height:250px;max-height:70vh;touch-action:pan-y}
+@media(max-width:820px){
+ html,body{height:auto!important;overflow-y:auto!important}
+ body.modal-open{overflow:hidden!important}
+ #app{overflow:visible!important}
+ .layout.ow-layout{display:flex!important;flex-direction:column!important;gap:12px!important}
+ .layout.ow-layout>aside:not(.ow-right){display:block!important;order:1!important;width:100%!important}
+ .layout.ow-layout>section{display:flex!important;flex-direction:column!important;order:2!important;width:100%!important}
+ .layout.ow-layout>aside.ow-right{display:flex!important;flex-direction:column!important;order:3!important;width:100%!important}
+ .layout.ow-layout .map-card{order:0!important;width:100%!important}
+ .layout.ow-layout .world-status{order:-1}
+ .layout.ow-layout .world-map{min-height:260px;max-height:62vh;aspect-ratio:1/1}
+ .layout.ow-layout .nearby-card,.layout.ow-layout .taskbar-card{width:100%}
+}
+
 /* Mobile-first safe areas and touch sizing */
 html,body{-webkit-text-size-adjust:100%;overscroll-behavior-y:contain;min-height:100dvh}
 body{padding-bottom:env(safe-area-inset-bottom)}
