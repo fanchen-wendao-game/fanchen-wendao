@@ -24,8 +24,21 @@ export async function attachCharacterAsset(character, spec, pipeline) {
     const size = new THREE.Vector3(); bounds.getSize(size);
     if (!Number.isFinite(size.y) || size.y < 0.2 || size.y > 20 || size.x > 20 || size.z > 20) throw new Error('角色模型尺寸异常，拒绝替换临时模型');
     let hasRig = false;
-    model.traverse(node => { if (node.isSkinnedMesh) hasRig = true; });
-    if (spec.requireRig && !hasRig) throw new Error('该角色资产要求骨骼蒙皮，但模型未检测到 SkinnedMesh');
+    let rigBoneCount = 0;
+    model.traverse(node => {
+      if (node.isSkinnedMesh && node.skeleton?.bones?.length) {
+        hasRig = true;
+        rigBoneCount = Math.max(rigBoneCount, node.skeleton.bones.length);
+      }
+    });
+    if (spec.requireRig && !hasRig) throw new Error('该角色资产要求有效骨骼蒙皮，但未检测到带有效 Skeleton 的 SkinnedMesh');
+    const animations = record.animations || [];
+    if (spec.requireAnimations) {
+      const requiredStates = Object.keys(spec.animations || {});
+      const patterns = { idle: /idle|stand|breath/i, walk: /walk|walking/i, run: /run|sprint/i, talk: /talk|speak|gesture/i };
+      const missing = requiredStates.filter(name => !findClip(animations, spec.animations?.[name], patterns[name] || new RegExp(name, 'i')));
+      if (missing.length) throw new Error('角色动画片段缺失：' + missing.join(', '));
+    }
     const targetHeight = Number(spec.targetHeight) || character.spec?.height || 1.6;
     model.scale.multiplyScalar(targetHeight / size.y);
     model.updateMatrixWorld(true);
@@ -33,10 +46,10 @@ export async function attachCharacterAsset(character, spec, pipeline) {
     model.position.y -= fitted.min.y;
     if (spec.forwardAxis === '-Z') model.rotation.y = Math.PI;
     model.traverse(node => { if (node.isMesh) { node.castShadow = true; node.receiveShadow = true; } });
+    // 先完成所有硬性验收，再挂载正式模型并隐藏临时网格；任何验证失败都必须保留原人物。
     character.group.add(model);
     // 只隐藏程序化人物原有 Mesh，不隐藏后续挂载的名称牌、任务标记等 Sprite/辅助对象。
     for (const node of fallbackMeshes) node.visible = false;
-    const animations = record.animations || [];
     let state = null;
     if (animations.length) {
       const mixer = new THREE.AnimationMixer(model);
@@ -47,7 +60,7 @@ export async function attachCharacterAsset(character, spec, pipeline) {
       throw new Error('角色模型没有动画片段，无法满足该角色动画要求');
     }
     character.formalAsset = model;
-    return { status: 'replaced', model, animations, hasRig };
+    return { status: 'replaced', model, animations, hasRig, rigBoneCount };
   } catch (error) {
     console.warn('[凡尘问道] 正式角色模型未能加载，保留临时模型：', error);
     return { status: 'fallback', error: error?.message || String(error) };
