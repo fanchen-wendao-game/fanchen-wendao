@@ -1,0 +1,93 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>凡尘问道 · 石溪村3D原型</title>
+<style>
+html,body{margin:0;height:100%;overflow:hidden;background:#bfd9e8;font-family:"PingFang SC","Microsoft YaHei",sans-serif}
+#app,canvas{position:fixed;inset:0;width:100%;height:100%;touch-action:none}
+.panel{position:fixed;z-index:5;color:#fff8e8;background:rgba(24,36,28,.55);backdrop-filter:blur(8px);
+ border:1px solid rgba(255,232,190,.35);border-radius:12px;padding:7px 11px;font-size:12.5px;line-height:1.5}
+#title{top:10px;left:10px}#hud{top:10px;right:10px}
+#status{bottom:10px;left:10px;max-width:56vw}
+#help{bottom:10px;right:10px;text-align:right}
+#taskbar{position:fixed;z-index:6;right:10px;bottom:64px;width:min(250px,62vw);color:#fff8e8;
+ background:rgba(24,36,28,.58);backdrop-filter:blur(8px);border:1px solid rgba(255,232,190,.35);border-radius:12px;padding:8px 10px;font-size:12.5px}
+#taskbar h4{margin:0 0 5px;font-size:12px;letter-spacing:.12em;color:#ffe9bd;display:flex;justify-content:space-between;cursor:pointer}
+.task{padding:6px 7px;border-radius:8px;cursor:pointer;border:1px solid transparent}
+.task:active,.task:hover{background:rgba(255,240,205,.14)}
+.task .cat{font-size:10.5px;color:#ffd98a;border:1px solid rgba(255,217,138,.5);border-radius:99px;padding:0 6px;margin-right:5px}
+.task .obj{color:#e8ddc4;font-size:11.5px;margin-top:2px}
+.task.done{opacity:.45}.task.locked{opacity:.4}
+#travelbar{margin-top:6px;display:none;color:#ffe9bd}
+#travelbar button,.choicebtn{background:linear-gradient(180deg,#8a6a42,#6e5230);color:#fff3d8;border:1px solid #b08d57;border-radius:8px;padding:4px 12px;cursor:pointer;font-size:12px}
+.choicebtn{display:block;width:100%;text-align:left;margin:6px 0;padding:9px 12px;font-size:14px;background:rgba(138,106,66,.12);color:#4a3517}
+.choicebtn:active{background:rgba(138,106,66,.3)}
+@media(max-width:640px){#taskbar{bottom:52px;width:min(220px,58vw)}}
+/* 液态玻璃小摇杆：默认隐藏，左半屏触摸唤出，松手隐藏，不挡画面 */
+#joy{position:fixed;z-index:8;width:96px;height:96px;border-radius:50%;pointer-events:none;
+ background:radial-gradient(circle at 30% 24%,rgba(255,255,255,.50),rgba(255,255,255,.10) 52%,rgba(170,215,238,.16) 78%,rgba(140,190,220,.22));
+ border:1.5px solid rgba(255,255,255,.62);backdrop-filter:blur(12px) saturate(1.6);
+ box-shadow:inset 0 1.5px 7px rgba(255,255,255,.75),inset 0 -10px 18px rgba(110,165,200,.30),
+  inset 0 0 0 7px rgba(255,255,255,.10),0 8px 26px rgba(28,56,76,.26);
+ opacity:0;transform:scale(.8);transition:opacity .15s,transform .15s}
+#joy::after{content:"";position:absolute;inset:15px;border-radius:50%;
+ border:1px solid rgba(255,255,255,.34);box-shadow:inset 0 1px 4px rgba(255,255,255,.4)}
+#joy.show{opacity:1;transform:scale(1)}
+#joy:active{transform:scale(.97)}
+#knob{position:absolute;left:50%;top:50%;width:42px;height:42px;border-radius:50%;z-index:1;
+ background:radial-gradient(circle at 33% 26%,rgba(255,255,255,.95),rgba(255,255,255,.34) 55%,rgba(185,222,244,.42));
+ border:1px solid rgba(255,255,255,.9);backdrop-filter:blur(7px) saturate(1.5);
+ box-shadow:inset 0 1.5px 6px rgba(255,255,255,.95),inset 0 -5px 10px rgba(130,180,215,.35),0 4px 14px rgba(28,56,76,.30);
+ transform:translate(-50%,-50%)}
+/* 接近提示 */
+#prompt{position:fixed;z-index:7;left:50%;bottom:19%;transform:translateX(-50%) translateY(8px);
+ color:#fff3d8;background:rgba(38,30,20,.72);border:1px solid rgba(232,196,130,.65);border-radius:999px;
+ padding:8px 18px;font-size:14px;letter-spacing:.04em;opacity:0;pointer-events:none;transition:.18s;white-space:nowrap}
+#prompt.show{opacity:1;transform:translateX(-50%);pointer-events:auto;cursor:pointer}
+#toast{position:fixed;z-index:9;left:50%;top:16%;transform:translateX(-50%);
+ color:#fff8e8;background:rgba(24,36,28,.78);border-radius:10px;padding:8px 16px;font-size:13.5px;
+ opacity:0;transition:.2s;pointer-events:none;white-space:nowrap}
+#toast.show{opacity:1}
+/* 东方幻想对话弹窗：底部小幅，不遮挡主体场景 */
+#dialogue{position:fixed;z-index:10;left:50%;bottom:26px;transform:translateX(-50%) translateY(16px);
+ width:min(560px,92vw);color:#3a2e1e;opacity:0;pointer-events:none;transition:.22s;
+ background:linear-gradient(180deg,rgba(252,246,230,.96),rgba(244,232,205,.96));
+ border:1.5px solid #b08d57;border-radius:14px;box-shadow:0 12px 36px rgba(40,30,14,.35),inset 0 0 0 4px rgba(176,141,87,.14);
+ padding:14px 20px 12px}
+#dialogue.show{opacity:1;transform:translateX(-50%);pointer-events:auto}
+#dlgTitle{font-size:16.5px;font-weight:700;color:#6e4a22;letter-spacing:.06em;
+ border-bottom:1px solid rgba(176,141,87,.45);padding-bottom:7px;margin-bottom:8px}
+#dlgBody p{margin:5px 0;font-size:14.5px;line-height:1.65}
+#dlgBody .note{font-size:12px;color:#8a7a5e}
+#dlgClose{float:right;margin-top:4px;background:linear-gradient(180deg,#8a6a42,#6e5230);color:#fff3d8;
+ border:1px solid #b08d57;border-radius:9px;padding:6px 20px;font-size:13.5px;cursor:pointer}
+
+#battle{position:fixed;z-index:11;left:50%;bottom:18px;transform:translateX(-50%) translateY(16px);
+ width:min(480px,94vw);color:#3a2e1e;opacity:0;pointer-events:none;transition:.22s;
+ background:linear-gradient(180deg,rgba(252,246,230,.97),rgba(244,232,205,.97));
+ border:1.5px solid #b08d57;border-radius:14px;box-shadow:0 12px 36px rgba(40,30,14,.35);
+ padding:12px 16px 10px}
+#battle.show{opacity:1;transform:translateX(-50%);pointer-events:auto}
+#battle .bhead{display:flex;justify-content:space-between;font-size:15px;color:#6e4a22;margin-bottom:6px}
+#battle .hpbar{height:10px;border-radius:99px;background:rgba(90,70,40,.18);overflow:hidden;margin:3px 0}
+#battle .hpbar i{display:block;height:100%;background:linear-gradient(90deg,#7fae6e,#a8c686);transition:width .3s}
+#battle .bnum{font-size:11.5px;color:#8a7a5e}
+#battle .blog{font-size:12.5px;line-height:1.55;margin:7px 0;max-height:84px;overflow:hidden}
+#battle .bbtns{display:flex;flex-wrap:wrap;gap:6px}
+#battle .bbtns button{flex:1 1 28%;background:linear-gradient(180deg,#8a6a42,#6e5230);color:#fff3d8;
+ border:1px solid #b08d57;border-radius:8px;padding:8px 4px;cursor:pointer;font-size:13px}
+#battle .bbtns button:active{background:#5c4226}
+@media(max-width:640px){#help{display:none}#status{max-width:50vw;font-size:11.5px}#title{font-size:11.5px}}
+</style></head><body>
+<div id="app"></div>
+<div class="panel" id="title"><b>凡尘问道 · 石溪村3D原型</b><br>第四步：妖兽生态/战斗闭环（临时程序化模型，非正式资产）</div>
+<div class="panel" id="hud">加载中…</div>
+<div class="panel" id="status">连接服务端…</div>
+<div class="panel" id="help">左半屏触摸摇杆移动（默认奔跑）· 右半屏拖拽视角<br>WASD移动 · E交谈 · 滚轮缩放</div>
+<div id="taskbar"><h4><span>任务</span><span id="taskToggle">收起</span></h4><div id="taskList">加载任务…</div><div id="travelbar"></div></div>
+<div id="joy"><div id="knob"></div></div>
+<div id="prompt"></div><div id="toast"></div>
+<div id="battle"></div>
+<div id="dialogue"><div id="dlgTitle"></div><div id="dlgBody"></div><button id="dlgClose">告辞</button></div>
+<script src="./config.js" onerror="void 0"></script>
+<script type="module" src="./main.js"></script>
+</body></html>

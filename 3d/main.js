@@ -1,0 +1,934 @@
+// 石溪村3D客户端第二步：人物/NPC/碰撞交互/场景完善（Three.js）
+// 模型现状：程序化风格化立体卡通模型v2（关节层级+面部发型服装层次），非生成式正式资产，如实标注。
+import * as THREE from './vendor/three.module.js';
+import { SCENE, heightAt, roadFactor, scatter, stepMovement, cameraPos, DIALOGUES, interactionState } from './scene-core.js';
+import { makeCharacter, animateCharacter } from './characters.js';
+import { TravelController } from './nav-core.js';
+import { browserApiConfig, classifyFetchError } from './api-config.js';
+import { makeMonster, animateMonster } from './monsters.js';
+const API_CFG = browserApiConfig(window); // 统一基址：config>?api=>localStorage>cloud>同源（禁散落硬编码）
+
+const app=document.getElementById('app');
+// 正式/调试模式分离：默认正式（隐藏建筑大字/NPC头顶名/坐标帧率/调试面板，NPC名只在接近交互提示显示）
+// 调试开关：URL ?debug=1 或按 ` 键切换
+let DEBUG=new URLSearchParams(location.search).has('debug');
+const debugLabels=[];
+function applyDebugMode(){
+  for(const l of debugLabels)l.visible=DEBUG;
+  for(const id of ['title','hud','status','help'])
+    document.getElementById(id).style.display=DEBUG?'':'none';
+}
+addEventListener('keydown',e=>{if(e.code==='Backquote'){DEBUG=!DEBUG;applyDebugMode();}});
+const renderer=new THREE.WebGLRenderer({antialias:true});
+renderer.setPixelRatio(Math.min(devicePixelRatio,1.75)); // 性能：像素比封顶1.75，手机高分屏减填充压力，画质影响极小
+renderer.shadowMap.enabled=true; renderer.shadowMap.type=THREE.PCFSoftShadowMap;
+renderer.shadowMap.autoUpdate=false; // 阴影按需更新（移动时每帧，静止降频）
+renderer.outputColorSpace=THREE.SRGBColorSpace; renderer.toneMapping=THREE.ACESFilmicToneMapping; renderer.toneMappingExposure=1.08;
+app.appendChild(renderer.domElement);
+const scene=new THREE.Scene();
+scene.background=new THREE.Color(0xa8c8dd); scene.fog=new THREE.Fog(0xbcd2de,80,240);
+const camera=new THREE.PerspectiveCamera(55,1,0.1,600);
+// 光照：统一主光（东南上方暖阳）+ 天空/地面环境光，不泛光不过曝
+scene.add(new THREE.HemisphereLight(0xdceef8,0x7d8f5e,0.85));
+const sun=new THREE.DirectionalLight(0xffe9c4,2.35);
+sun.castShadow=true; sun.shadow.mapSize.set(2048,2048);
+Object.assign(sun.shadow.camera,{left:-46,right:46,top:46,bottom:-46,near:10,far:220}); // 阴影范围收紧跟随玩家：同2048图更锐利+少投射者
+sun.shadow.bias=-0.0004; sun.shadow.normalBias=0.03; scene.add(sun); scene.add(sun.target);
+const fill=new THREE.DirectionalLight(0xbcd6e8,0.35); fill.position.set(-60,40,-50); scene.add(fill);
+const _matCache=new Map();
+const mat=(c,r=0.9)=>{const k=c+'/'+r;if(!_matCache.has(k))_matCache.set(k,new THREE.MeshStandardMaterial({color:c,roughness:r,flatShading:true}));return _matCache.get(k);}; // 材质缓存：同色共享，利于合批
+// ---- 程序化纹理（canvas生成，256px，瓦/墙/木/石/土/草，避免纯色塑料感）----
+function canvasTex(size,draw,rx=1,ry=1){
+  const c=document.createElement('canvas');c.width=c.height=size;
+  draw(c.getContext('2d'),size);
+  const t=new THREE.CanvasTexture(c);t.wrapS=t.wrapT=THREE.RepeatWrapping;t.repeat.set(rx,ry);
+  t.colorSpace=THREE.SRGBColorSpace;t.anisotropy=4;return t;
+}
+let _seed=7; const rnd=()=>{_seed=(_seed*1664525+1013904223)>>>0;return _seed/4294967296;};
+function speckle(ctx,s,n,colors,rMin,rMax,aMax=0.25){
+  for(let i=0;i<n;i++){ctx.globalAlpha=0.08+rnd()*aMax;ctx.fillStyle=colors[(rnd()*colors.length)|0];
+    const r=rMin+rnd()*(rMax-rMin);ctx.beginPath();ctx.ellipse(rnd()*s,rnd()*s,r,r*0.7,rnd()*3,0,7);ctx.fill();}
+  ctx.globalAlpha=1;
+}
+const TEX={
+  plaster:canvasTex(256,(x,s)=>{x.fillStyle='#f3ead6';x.fillRect(0,0,s,s);
+    speckle(x,s,900,['#e8dcc2','#f8f1de','#ded0b2','#e2d4b8'],2,9,0.2);
+    for(let i=0;i<26;i++){x.globalAlpha=0.05+rnd()*0.06;x.fillStyle='#c9b992';
+      x.fillRect(rnd()*s,rnd()*s*0.7,2+rnd()*3,20+rnd()*60);} x.globalAlpha=1;},2,1),
+  tiles:canvasTex(256,(x,s)=>{x.fillStyle='#5b6a72';x.fillRect(0,0,s,s);
+    const row=32,col=32;
+    for(let ry=0;ry<s/row;ry++)for(let cx=-1;cx<s/col+1;cx++){
+      const ox=cx*col+(ry%2?col/2:0),oy=ry*row;
+      const g=x.createLinearGradient(ox,oy,ox+col,oy);
+      g.addColorStop(0,'#46545e');g.addColorStop(0.45,'#71828c');g.addColorStop(0.62,'#7e909a');g.addColorStop(1,'#3f4d56');
+      x.fillStyle=g;x.beginPath();x.moveTo(ox+1,oy+row);x.quadraticCurveTo(ox+col/2,oy-6,ox+col-1,oy+row);x.fill();
+      x.strokeStyle='rgba(30,40,46,0.55)';x.stroke();}
+    speckle(x,s,260,['#5e7268','#7a8a80','#4c5c64'],1,5,0.16);},6,3),
+  wood:canvasTex(256,(x,s)=>{x.fillStyle='#7a5638';x.fillRect(0,0,s,s);
+    for(let p=0;p<4;p++){const px=p*64;x.fillStyle=['#7f5c3c','#74522f','#83603e','#6e4e30'][p];x.fillRect(px,0,64,s);
+      for(let i=0;i<34;i++){x.globalAlpha=0.10+rnd()*0.16;x.strokeStyle=rnd()<0.5?'#5d4026':'#96703f';
+        x.beginPath();const gx=px+4+rnd()*56;x.moveTo(gx,0);
+        x.bezierCurveTo(gx+3,s*0.33,gx-3,s*0.66,gx+2,s);x.stroke();}
+      x.globalAlpha=0.8;x.fillStyle='#4e3520';x.fillRect(px,0,2,s);}
+    x.globalAlpha=1;},1,1),
+  stone:canvasTex(256,(x,s)=>{x.fillStyle='#8f948f';x.fillRect(0,0,s,s);
+    const bh=42;
+    for(let ry=0;ry<s/bh+1;ry++)for(let cx=-1;cx<4;cx++){
+      const bw=86,ox=cx*bw+(ry%2?bw/2:0),oy=ry*bh;
+      x.fillStyle=['#979c94','#8a908a','#a0a49a','#848b84'][(rnd()*4)|0];
+      x.beginPath();x.roundRect(ox+3,oy+3,bw-6,bh-6,9);x.fill();}
+    speckle(x,s,700,['#7c8478','#a8aca0','#6e7a68','#989e92'],1,6,0.2);},3,1),
+  dirt:canvasTex(256,(x,s)=>{x.fillStyle='#c2a878';x.fillRect(0,0,s,s);
+    speckle(x,s,1600,['#b09668','#d0ba8c','#a68a5c','#cbb488','#97835e'],1,5,0.3);
+    for(let i=0;i<90;i++){x.globalAlpha=0.35;x.fillStyle='#9a8f7a';
+      x.beginPath();x.ellipse(rnd()*s,rnd()*s,2+rnd()*4,1.5+rnd()*3,rnd()*3,0,7);x.fill();}x.globalAlpha=1;},8,8),
+  grass:canvasTex(256,(x,s)=>{x.fillStyle='#ffffff';x.fillRect(0,0,s,s);
+    for(let i=0;i<2600;i++){x.globalAlpha=0.10+rnd()*0.22;
+      x.strokeStyle=['#cfd8c2','#b9c8a4','#e2e8d4','#a8bc90'][(rnd()*4)|0];
+      const gx=rnd()*s,gy=rnd()*s;x.beginPath();x.moveTo(gx,gy);x.lineTo(gx+(rnd()-0.5)*4,gy-3-rnd()*6);x.stroke();}
+    x.globalAlpha=1;},46,46),
+};
+const _texMatCache=new Map();
+const texMat=(tex,c=0xffffff,r=0.92)=>{const k=tex.uuid+'/'+c+'/'+r;if(!_texMatCache.has(k))_texMatCache.set(k,new THREE.MeshStandardMaterial({map:tex,color:c,roughness:r}));return _texMatCache.get(k);};
+// 接触阴影（AO假阴影：建筑/树下柔和暗斑，避免漂浮）
+const blobTex=canvasTex(128,(x,s)=>{const g=x.createRadialGradient(s/2,s/2,4,s/2,s/2,s/2);
+  g.addColorStop(0,'rgba(28,38,24,0.42)');g.addColorStop(0.65,'rgba(28,38,24,0.20)');g.addColorStop(1,'rgba(28,38,24,0)');
+  x.fillStyle=g;x.fillRect(0,0,s,s);});
+const _blobList=[];let _blobCollect=true; // 静态接触阴影先收集，后实例化为1个drawcall（原每树/屋一个透明面）
+function blobShadow(x,z,rx,rz,y){
+  const yy=(y!==undefined?y:heightAt(x,z))+0.06;
+  if(_blobCollect){_blobList.push({x,z,rx,rz,y:yy});return null;}
+  const m=new THREE.Mesh(new THREE.PlaneGeometry(rx*2,rz*2),
+    new THREE.MeshBasicMaterial({map:blobTex,transparent:true,depthWrite:false}));
+  m.rotation.x=-Math.PI/2;m.position.set(x,yy,z);m.renderOrder=1;scene.add(m);return m;
+}
+function finalizeBlobShadows(){
+  _blobCollect=false;
+  const im=new THREE.InstancedMesh(new THREE.PlaneGeometry(2,2),
+    new THREE.MeshBasicMaterial({map:blobTex,transparent:true,depthWrite:false}),_blobList.length);
+  const d=new THREE.Object3D();
+  _blobList.forEach((b,i)=>{d.position.set(b.x,b.y,b.z);d.rotation.set(-Math.PI/2,0,0);
+    d.scale.set(b.rx,b.rz,1);d.updateMatrix();im.setMatrixAt(i,d.matrix);});
+  im.renderOrder=1;im.frustumCulled=false;scene.add(im);
+}
+// ---- 天空穹顶渐变 + 云 + 远山树线（近中远景纵深，大气透视）----
+{
+  const skyGeo=new THREE.SphereGeometry(420,24,14);
+  const skyMat=new THREE.ShaderMaterial({side:THREE.BackSide,depthWrite:false,fog:false,
+    uniforms:{top:{value:new THREE.Color(0x6fa8cf)},mid:{value:new THREE.Color(0xbcd8e8)},bot:{value:new THREE.Color(0xe8e4d2)}},
+    vertexShader:'varying vec3 vP;void main(){vP=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}',
+    fragmentShader:'uniform vec3 top;uniform vec3 mid;uniform vec3 bot;varying vec3 vP;'+
+      'void main(){float h=normalize(vP).y;vec3 c=h>0.18?mix(mid,top,smoothstep(0.18,0.65,h)):mix(bot,mid,smoothstep(-0.08,0.18,h));gl_FragColor=vec4(c,1.0);}'});
+  scene.add(new THREE.Mesh(skyGeo,skyMat));
+  const cloudTex=canvasTex(256,(x,s)=>{x.clearRect(0,0,s,s);
+    for(let i=0;i<26;i++){const cx=s/2+(rnd()-0.5)*s*0.62,cy=s/2+(rnd()-0.5)*s*0.3,r=18+rnd()*42;
+      const g=x.createRadialGradient(cx,cy,2,cx,cy,r);
+      g.addColorStop(0,'rgba(255,252,246,0.55)');g.addColorStop(1,'rgba(255,252,246,0)');
+      x.fillStyle=g;x.beginPath();x.arc(cx,cy,r,0,7);x.fill();}});
+  cloudTex.wrapS=cloudTex.wrapT=THREE.ClampToEdgeWrapping;
+  for(let i=0;i<14;i++){const sp=new THREE.Sprite(new THREE.SpriteMaterial({map:cloudTex,transparent:true,opacity:0.75,depthWrite:false,fog:false}));
+    const a=rnd()*Math.PI*2,d=240+rnd()*130;
+    sp.position.set(Math.cos(a)*d,72+rnd()*55,Math.sin(a)*d);
+    sp.scale.set(90+rnd()*90,26+rnd()*20,1);scene.add(sp);}
+  // 远山两层（蓝灰剪影+雾化）与树线
+  const ridge=(radius,hBase,hVar,color,seed)=>{
+    _seed=seed;const pts=[];const N=72;
+    for(let i=0;i<=N;i++){const a=i/N*Math.PI*2;
+      pts.push([Math.cos(a)*radius,0,Math.sin(a)*radius]);
+      pts.push([Math.cos(a)*radius,hBase+Math.abs(Math.sin(a*3.1+seed))*hVar+rnd()*hVar*0.5,Math.sin(a)*radius]);}
+    const posArr=[];for(let i=0;i<N;i++){const a=pts[i*2],b=pts[i*2+1],c=pts[i*2+2],d=pts[i*2+3];
+      posArr.push(...a,...b,...c,...b,...d,...c);}
+    const g=new THREE.BufferGeometry();
+    g.setAttribute('position',new THREE.Float32BufferAttribute(posArr,3));g.computeVertexNormals();
+    const m=new THREE.Mesh(g,new THREE.MeshBasicMaterial({color,side:THREE.DoubleSide}));
+    scene.add(m);};
+  ridge(320,20,34,0x8fb0c2,991); ridge(235,9,18,0x7fa08c,517);
+}
+const box=(w,h,d,m,x=0,y=0,z=0)=>{const o=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),m);o.position.set(x,y,z);o.castShadow=o.receiveShadow=true;return o;};
+
+// ---- 地形/水/桥 ----
+let waterMesh;
+{
+  const SIZE=170,SEG=170,geo=new THREE.PlaneGeometry(SIZE,SIZE,SEG,SEG); geo.rotateX(-Math.PI/2);
+  const pos=geo.attributes.position,colors=[];
+  // 自然深浅绿（非荧光）+ 泥土/沙岸/岩/田，噪声斑驳过渡
+  const grass=new THREE.Color(0x74985a),grass2=new THREE.Color(0x5d8348),grassDry=new THREE.Color(0x93a55e),
+        road=new THREE.Color(0xbaa27a),sand=new THREE.Color(0xcdbb96),rock=new THREE.Color(0x868c8a),
+        field=new THREE.Color(0x8a9a52),soil=new THREE.Color(0x7d6444),tmp=new THREE.Color();
+  const noise=(x,z)=>0.5+0.5*Math.sin(x*0.55+z*0.37)*Math.sin(x*0.13-z*0.21+1.7);
+  for(let i=0;i<pos.count;i++){const x=pos.getX(i),z=pos.getZ(i),h=heightAt(x,z);pos.setY(i,h);
+    tmp.copy(grass).lerp(grass2,noise(x,z));
+    tmp.lerp(grassDry,Math.max(0,noise(x*0.4+9,z*0.4)-0.62)*1.4);
+    if(h>6)tmp.lerp(rock,Math.min(1,(h-6)/9));
+    for(const f of SCENE.fields)if(Math.abs(x-f.x)<f.w/2&&Math.abs(z-f.z)<f.d/2)
+      tmp.copy(field).lerp(soil,0.35+0.3*Math.sin(z*2.2));
+    const dxr=Math.abs(x-SCENE.river.x);
+    if(dxr<SCENE.river.halfWidth+3)tmp.lerp(sand,Math.max(0,1-(dxr-SCENE.river.halfWidth)/3)*0.85);
+    for(const b of SCENE.buildings){const d=Math.max(Math.abs(x-b.x)-b.w/2,Math.abs(z-b.z)-b.d/2);
+      if(d<3.2)tmp.lerp(road,Math.max(0,1-Math.max(0,d)/3.2)*0.55);} // 屋前夯土
+    const rf=roadFactor(x,z); if(rf>0.03)tmp.lerp(road,Math.min(1,Math.pow(rf,1.7)*1.05)); // 道路收窄：中心实、边缘渐隐入草
+    colors.push(tmp.r,tmp.g,tmp.b);}
+  geo.setAttribute('color',new THREE.Float32BufferAttribute(colors,3)); geo.computeVertexNormals();
+  const ground=new THREE.Mesh(geo,new THREE.MeshStandardMaterial({map:TEX.grass,vertexColors:true,roughness:1}));
+  ground.receiveShadow=true; scene.add(ground);
+  // 水面：蓝绿半透+流动波纹纹理+日光高光（非镜面塑料）
+  const waterTex=canvasTex(256,(x,s)=>{x.fillStyle='#7fb2c4';x.fillRect(0,0,s,s);
+    for(let i=0;i<130;i++){x.globalAlpha=0.10+rnd()*0.22;x.strokeStyle=rnd()<0.6?'#e8f4f6':'#5d94ac';
+      x.lineWidth=1+rnd()*2;const wy=rnd()*s;x.beginPath();x.moveTo(rnd()*s*0.5,wy);
+      x.quadraticCurveTo(s*0.5,wy+4-rnd()*8,s*(0.55+rnd()*0.45),wy);x.stroke();}
+    x.globalAlpha=1;},1,16);
+  waterMesh=new THREE.Mesh(new THREE.PlaneGeometry(SCENE.river.halfWidth*2,170,1,60),
+    new THREE.MeshStandardMaterial({map:waterTex,color:0x9fc8d4,transparent:true,opacity:0.82,roughness:0.14,metalness:0.08}));
+  waterMesh.rotation.x=-Math.PI/2; waterMesh.position.set(SCENE.river.x,-1.15,0); scene.add(waterMesh);
+  waterMesh.userData.tex=waterTex;
+  // 岸边石块与草丛（自然过渡）
+  for(let i=0;i<46;i++){const side=i%2?1:-1,z=-72+rnd()*144;
+    if(z>12&&z<32)continue;
+    const x=SCENE.river.x+side*(SCENE.river.halfWidth+0.4+rnd()*1.6);
+    const st=new THREE.Mesh(new THREE.DodecahedronGeometry(0.28+rnd()*0.5,0),texMat(TEX.stone,0xb8bcb2));
+    st.position.set(x,heightAt(x,z)+0.12,z);st.rotation.set(rnd(),rnd()*3,rnd());
+    st.castShadow=st.receiveShadow=true;scene.add(st);}
+  // 石桥：桥面板石+拱+护栏（护栏与碰撞线段一致 z=18.9/25.1）
+  const bridge=new THREE.Group(), stone=texMat(TEX.stone,0xc4c8c0), stoneD=texMat(TEX.stone,0xa9aea6);
+  for(let i=-3;i<=3;i++){const slab=box(2.1,0.42,6.4,i%2?stone:stoneD,SCENE.river.x+i*2.1,0.42-Math.abs(i)*0.05,22);bridge.add(slab);
+    // 板石接缝与苔痕
+    bridge.add(box(0.07,0.44,6.4,mat(0x6e7a68),SCENE.river.x+i*2.1+1.02,0.42-Math.abs(i)*0.05,22));}
+  const arch=new THREE.Mesh(new THREE.TorusGeometry(4.6,0.62,9,20,Math.PI),stoneD);
+  arch.position.set(SCENE.river.x,-0.6,22); arch.rotation.y=Math.PI/2; arch.castShadow=true; bridge.add(arch);
+  for(const sx of [-1,1]){const pier=box(1.6,2.6,5.6,stoneD,SCENE.river.x+sx*6.4,-0.7,22);bridge.add(pier);} // 桥墩入水
+  for(const dz of [-3.1,3.1]){ for(let i=-3;i<=3;i++){bridge.add(box(0.32,1.05,0.32,stoneD,SCENE.river.x+i*2.1,1.1,22+dz));
+      const cap=new THREE.Mesh(new THREE.SphereGeometry(0.24,10,8),stone);
+      cap.position.set(SCENE.river.x+i*2.1,1.72,22+dz);cap.castShadow=true;bridge.add(cap);}
+    bridge.add(box(14.6,0.2,0.36,stone,SCENE.river.x,1.62,22+dz)); bridge.add(box(14.6,0.14,0.22,stoneD,SCENE.river.x,1.12,22+dz)); }
+  scene.add(bridge); blobShadow(SCENE.river.x,22,9,4.6,-0.95);
+  // 田垄与作物行
+  const cropList=[];
+  for(const f of SCENE.fields){ for(let i=0;i<7;i++){ const z=f.z-f.d/2+1.5+i*(f.d-3)/6;
+    const row=box(f.w-1,0.3,0.95,texMat(TEX.dirt,0x9a7c58),f.x,heightAt(f.x,z)+0.14,z); scene.add(row); // 泥垄
+    for(let j=0;j<11;j++){ const x=f.x-f.w/2+2+j*(f.w-4)/10+(rnd()-0.5)*0.5;
+      cropList.push({x,z:z+(rnd()-0.5)*0.3,h:0.9+rnd()*0.4,c:(rnd()*4)|0});} }
+    // 稻草人（生活痕迹）
+    const sx=f.x+f.w/4,sz=f.z,sg=new THREE.Group();
+    sg.add(box(0.12,2.2,0.12,texMat(TEX.wood),0,1.1,0));
+    sg.add(box(1.5,0.1,0.1,texMat(TEX.wood),0,1.65,0));
+    const hat=new THREE.Mesh(new THREE.ConeGeometry(0.52,0.34,10),mat(0xc8a85e));
+    hat.position.y=2.32;hat.castShadow=true;sg.add(hat);
+    sg.add(box(0.62,0.85,0.3,mat(0x8a7a5e),0,1.28,0));
+    sg.position.set(sx,heightAt(sx,sz),sz);sg.rotation.y=rnd()*3;scene.add(sg); }
+  // 村道石板路（样板段：主道石板+边缘碎石，实例化控drawcall，不改导航）
+  const slabM=texMat(TEX.stone,0xcac4b4);
+  const slabList=[],edgeList=[];
+  for(let z=-46;z<=46;z+=2.3){ if(Math.abs(z-22)<2)continue;
+    for(const dx of [-1.15,1.15])slabList.push({x:dx,z,ry:(rnd()-0.5)*0.04}); }
+  for(let x=-30;x<=34;x+=2.3){ if(Math.abs(x-SCENE.river.x)<8.5)continue;
+    for(const dz of [20.85,23.15])slabList.push({x,z:dz,ry:(rnd()-0.5)*0.04}); }
+  for(let i=0;i<70;i++){const z=-48+rnd()*96,side=i%2?1:-1;
+    edgeList.push({x:side*(2.9+rnd()*0.9),z,s:0.16+rnd()*0.24,rot:rnd()*3});}
+  {const dummy=new THREE.Object3D(),col=new THREE.Color();
+   const im=new THREE.InstancedMesh(new THREE.BoxGeometry(2.1,0.14,2.05),slabM,slabList.length);
+   slabList.forEach((t,i)=>{dummy.position.set(t.x,heightAt(t.x,t.z)+0.09,t.z);
+     dummy.rotation.set(0,t.ry,0);dummy.scale.setScalar(1);dummy.updateMatrix();
+     im.setMatrixAt(i,dummy.matrix);im.setColorAt(i,col.set(i%2?0xffffff:0xd8d2c2));});
+   im.receiveShadow=true;scene.add(im);
+   const em=new THREE.InstancedMesh(new THREE.DodecahedronGeometry(1,0),slabM,edgeList.length);
+   edgeList.forEach((t,i)=>{dummy.position.set(t.x,heightAt(t.x,t.z)+0.08,t.z);
+     dummy.rotation.set(t.rot,t.rot*2,0);dummy.scale.setScalar(t.s);dummy.updateMatrix();
+     em.setMatrixAt(i,dummy.matrix);});
+   em.castShadow=em.receiveShadow=true;scene.add(em);}
+  {const dummy=new THREE.Object3D(),col=new THREE.Color();
+   const im=new THREE.InstancedMesh(new THREE.ConeGeometry(0.34,1,7),mat(0xffffff),cropList.length);
+   cropList.forEach((t,i)=>{dummy.position.set(t.x,heightAt(t.x,t.z)+0.6,t.z);
+     dummy.scale.set(1,t.h,1);dummy.rotation.set(0,t.x,0);dummy.updateMatrix();
+     im.setMatrixAt(i,dummy.matrix);im.setColorAt(i,col.set([0x6d9a4c,0x7fa856,0x5d8a44,0x8fae54][t.c]));});
+   im.castShadow=true;scene.add(im);}
+  // 路边石灯/路标
+  for(const [x,z] of [[3.6,14],[-3.6,-2],[3.6,-24],[-24,25.6]]){
+    const g=new THREE.Group(),y=heightAt(x,z);
+    g.add(box(0.34,1.5,0.34,mat(0x8d9299),0,0.75,0)); g.add(box(0.62,0.5,0.62,mat(0xa8adb2),0,1.72,0));
+    const lamp=box(0.4,0.34,0.4,new THREE.MeshStandardMaterial({color:0xffd98a,emissive:0xffb84d,emissiveIntensity:0.55}),0,1.72,0); g.add(lamp);
+    const cap=new THREE.Mesh(new THREE.ConeGeometry(0.62,0.42,4),mat(0x5d6a72)); cap.position.y=2.18; cap.rotation.y=Math.PI/4; cap.castShadow=true; g.add(cap);
+    g.position.set(x,y,z); scene.add(g); }
+}
+// ---- 建筑：双坡青瓦顶（瓦片纹理+屋脊+檐口）/暖白墙/木构/门窗格栅/生活痕迹 ----
+// 双坡屋顶几何：两坡面+两山墙三角，带出檐；UV按坡面展开供瓦纹理
+function gableRoof(w,d,h,over=0.85){
+  const hw=w/2+over,hd=d/2+over;
+  const v=[[-hw,0,-hd],[hw,0,-hd],[hw,0,hd],[-hw,0,hd],[-hw,h,0],[hw,h,0]];
+  const quads=[[3,2,5,4],[1,0,4,5]]; // 南坡/北坡
+  const tris=[[0,3,4],[2,1,5]];       // 西/东山墙
+  const pos=[],uv=[];
+  for(const q of quads){const[a,b,c,e]=q;
+    pos.push(...v[a],...v[b],...v[c],...v[a],...v[c],...v[e]);
+    uv.push(0,0,1,0,1,1,0,0,1,1,0,1);}
+  for(const t of tris){for(const i of t){pos.push(...v[i]);uv.push(0.5,0.5);}}
+  const g=new THREE.BufferGeometry();
+  g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));
+  g.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));
+  g.computeVertexNormals();return g;
+}
+const _eaveShadeM=new THREE.MeshBasicMaterial({color:0x3a3628,transparent:true,opacity:0.20,depthWrite:false});
+const _windowM=new THREE.MeshStandardMaterial({color:0xf6e8c8,roughness:0.55,emissive:0xffca7a,emissiveIntensity:0.14});
+const _lanternM=new THREE.MeshStandardMaterial({color:0xc84a34,roughness:0.6,emissive:0xa8321e,emissiveIntensity:0.35});
+for(const b of SCENE.buildings){
+  const g=new THREE.Group(),y=heightAt(b.x,b.z);
+  const wood=texMat(TEX.wood,0xb99a7c),woodD=texMat(TEX.wood,0x8a6f52);
+  const wallM=texMat(TEX.plaster,b.wall),stoneM=texMat(TEX.stone,0xbdb8aa);
+  g.add(box(b.w+0.9,0.45,b.d+0.9,stoneM,0,0.22,0));                            // 石基
+  g.add(box(b.w,b.h*0.62,b.d,wallM,0,b.h*0.31+0.32,0));                        // 暖白墙
+  g.add(box(b.w+0.12,0.5,b.d+0.12,stoneM,0,0.62,0));                           // 墙裙石脚
+  for(const sx of [-1,1])for(const sz of [-1,1])
+    g.add(box(0.36,b.h*0.62,0.36,wood,sx*(b.w/2-0.16),b.h*0.31+0.32,sz*(b.d/2-0.16))); // 木柱
+  g.add(box(b.w+0.34,0.3,b.d+0.34,wood,0,b.h*0.62+0.36,0));                    // 檐梁
+  // 檐下暗部（AO条）
+  const eaveShade=box(b.w+0.5,0.34,b.d+0.5,_eaveShadeM,0,b.h*0.62+0.18,0);
+  eaveShade.castShadow=false;g.add(eaveShade);
+  const roofH=b.h*0.44,roofY=b.h*0.62+0.5;
+  const roof=new THREE.Mesh(gableRoof(b.w,b.d,roofH),texMat(TEX.tiles,b.roof===0x6b5548?0xb99f8a:0xaebbc2,0.94));
+  roof.position.y=roofY;roof.castShadow=roof.receiveShadow=true;g.add(roof);
+  // 屋脊+脊端瓦当+檐口瓦当排
+  g.add(box(b.w+1.5,0.2,0.42,mat(0x46545e),0,roofY+roofH+0.05,0));
+  for(const s of [-1,1]){const end=box(0.34,0.42,0.5,mat(0x3e4c56),s*(b.w/2+0.72),roofY+roofH+0.16,0);
+    end.rotation.z=-s*0.35;g.add(end);}
+  for(const sz of [-1,1]){const eave=box(b.w+1.2,0.16,0.22,mat(0x5d6e78),0,roofY+0.02,sz*(b.d/2+0.82));g.add(eave);} // 檐口瓦当条
+  // 烟囱
+  g.add(box(0.55,1.1,0.55,stoneM,b.w/4,roofY+roofH*0.72,-b.d/6));
+  // 门（双扇木板纹理+门环+石台阶+门楣牌匾，入口南侧与interactables一致）
+  g.add(box(1.86,2.66,0.18,woodD,0,1.62,b.d/2+0.04));
+  for(const s of [-1,1]){ g.add(box(0.8,2.44,0.1,wood,s*0.41,1.58,b.d/2+0.13));
+    g.add(box(0.8,0.14,0.12,woodD,s*0.41,2.45,b.d/2+0.14));
+    g.add(box(0.8,0.14,0.12,woodD,s*0.41,0.72,b.d/2+0.14));
+    const ring=new THREE.Mesh(new THREE.TorusGeometry(0.12,0.028,8,18),mat(0x9a843e,0.38));
+    ring.position.set(s*0.15,1.6,b.d/2+0.24); g.add(ring); }
+  g.add(box(2.3,0.2,0.95,stoneM,0,0.3,b.d/2+0.58));
+  g.add(box(2.7,0.15,1.35,stoneM,0,0.11,b.d/2+0.8));
+  const plaque=box(2.0,0.46,0.09,woodD,0,3.14,b.d/2+0.15); g.add(plaque);
+  // 门旁灯笼
+  for(const s of [-1,1]){const lg=new THREE.Group();
+    lg.add(box(0.05,0.34,0.05,woodD,0,0.28,0));
+    const lamp=new THREE.Mesh(new THREE.SphereGeometry(0.21,12,10),
+      _lanternM);
+    lamp.scale.y=0.85;lamp.castShadow=true;lg.add(lamp);
+    lg.add(box(0.2,0.06,0.2,woodD,0,0.2,0));lg.add(box(0.16,0.05,0.16,woodD,0,-0.2,0));
+    lg.position.set(s*1.45,2.62,b.d/2+0.42);g.add(lg);}
+  // 窗（木框+窗纸微光+细格栅，南北两面）
+  for(const sz of [1,-1])for(const dx of [-b.w/4-0.45,b.w/4+0.45]){
+    g.add(box(1.3,1.3,0.12,wood,dx,b.h*0.42,sz*(b.d/2+0.05)));
+    g.add(box(1.1,1.1,0.13,_windowM,dx,b.h*0.42,sz*(b.d/2+0.06)));
+    for(const gx of [-0.28,0,0.28])g.add(box(0.055,1.1,0.15,woodD,dx+gx,b.h*0.42,sz*(b.d/2+0.07)));
+    for(const gy of [-0.28,0.28])g.add(box(1.1,0.055,0.15,woodD,dx,b.h*0.42+gy,sz*(b.d/2+0.07)));
+    g.add(box(1.44,0.12,0.3,woodD,dx,b.h*0.42+0.72,sz*(b.d/2+0.12))); // 窗楣
+  }
+  // 生活痕迹：柴堆/陶罐/竹筐（贴墙摆放，不挡入口与碰撞外扩）
+  const side=b.id.length%2?1:-1;
+  for(let i=0;i<6;i++){const log=new THREE.Mesh(new THREE.CylinderGeometry(0.11,0.11,1.15,8),texMat(TEX.wood,0xc0a888));
+    log.rotation.z=Math.PI/2;log.position.set(side*(b.w/2-1.1),0.55+(i>3?0.24:0),b.d/2+0.62+((i%4)-1.5)*0.24);
+    log.castShadow=true;g.add(log);}
+  for(let i=0;i<3;i++){const jar=new THREE.Mesh(new THREE.SphereGeometry(0.3-i*0.05,12,10),mat(i?0x9a6a4e:0x7d6a58,0.75));
+    jar.scale.y=0.92;jar.position.set(-side*(b.w/2-0.8-i*0.55),0.72,b.d/2+0.6);jar.castShadow=true;g.add(jar);
+    const mouth=new THREE.Mesh(new THREE.CylinderGeometry(0.15,0.18,0.14,10),mat(0x6e5844,0.8));
+    mouth.position.set(jar.position.x,1.02-i*0.04,b.d/2+0.6);g.add(mouth);}
+  const sign=makeLabel(b.name); sign.position.y=b.h+1.6; g.add(sign); debugLabels.push(sign);
+  g.position.set(b.x,y,b.z); g.rotation.y=b.rot||0; scene.add(g);
+  blobShadow(b.x,b.z,b.w*0.72,b.d*0.78,y+0.05);
+}
+// 篱笆（与碰撞线段同坐标）
+{
+  // 竹篱：疏密高低竹竿实例化+双横杆（与碰撞线段同坐标）
+  const posts=[],dummy=new THREE.Object3D(),col=new THREE.Color();
+  for(const f of SCENE.fences){
+    const len=Math.hypot(f.x2-f.x1,f.z2-f.z1),ang=Math.atan2(f.x2-f.x1,f.z2-f.z1),n=Math.max(3,Math.round(len/0.42));
+    for(let i=0;i<=n;i++){const t=i/n,x=f.x1+(f.x2-f.x1)*t,z=f.z1+(f.z2-f.z1)*t;
+      posts.push({x,z,h:0.92+Math.sin(i*2.7)*0.1+rnd()*0.08,c:i%3});}
+    for(const h of [0.4,0.8]){const rail=box(0.07,0.08,len,texMat(TEX.wood,0xc8b090),(f.x1+f.x2)/2,heightAt((f.x1+f.x2)/2,(f.z1+f.z2)/2)+h,(f.z1+f.z2)/2);
+      rail.rotation.y=ang; scene.add(rail);}
+  }
+  const im=new THREE.InstancedMesh(new THREE.CylinderGeometry(0.045,0.055,1,7),mat(0xffffff),posts.length);
+  posts.forEach((t,i)=>{dummy.position.set(t.x,heightAt(t.x,t.z)+t.h/2,t.z);
+    dummy.scale.set(1,t.h,1);dummy.rotation.set(0,0,0);dummy.updateMatrix();
+    im.setMatrixAt(i,dummy.matrix);im.setColorAt(i,col.set([0x9a8a5c,0x8a7c50,0xa89468][t.c]));});
+  im.castShadow=true;scene.add(im);
+}
+// ---- 植被/岩石 ----
+{
+  const {trees,rocks}=scatter();
+  // 松：弯曲主干+三层错落树冠（实例色差）；竹：竿+叶簇；岩石：石纹+苔色差
+  const trunkG=new THREE.CylinderGeometry(0.2,0.4,2.8,8),trunkM=texMat(TEX.wood,0x9a7c62);
+  const pineG=new THREE.ConeGeometry(1.95,3.4,9),pineM=mat(0xffffff);
+  const pine2G=new THREE.ConeGeometry(1.45,2.8,9);
+  const pine3G=new THREE.ConeGeometry(0.92,2.2,8);
+  const bamG=new THREE.CylinderGeometry(0.08,0.11,6.2,7),bamM=mat(0x6d9a5c);
+  const leafG=new THREE.SphereGeometry(0.85,9,7);
+  const pines=trees.filter(t=>t.kind==='pine'),bams=trees.filter(t=>t.kind==='bamboo');
+  const dummy=new THREE.Object3D(),col=new THREE.Color();
+  const mk=(geo,m,list,fn,colors)=>{const im=new THREE.InstancedMesh(geo,m,list.length);
+    list.forEach((t,i)=>{fn(t);dummy.updateMatrix();im.setMatrixAt(i,dummy.matrix);
+      if(colors)im.setColorAt(i,col.set(colors[i%colors.length]).offsetHSL(0,0,(rnd()-0.5)*0.05));});
+    im.castShadow=true;if(im.instanceColor)im.instanceColor.needsUpdate=true;scene.add(im);return im;};
+  const pineCols=[0x3d6b3e,0x47784a,0x35603a,0x527f4c];
+  mk(trunkG,trunkM,pines,t=>{dummy.position.set(t.x,heightAt(t.x,t.z)+1.35*t.s,t.z);
+    dummy.scale.setScalar(t.s);dummy.rotation.set(Math.sin(t.x)*0.05,0,Math.cos(t.z)*0.05);});
+  mk(pineG,pineM,pines,t=>{dummy.position.set(t.x+Math.sin(t.z)*0.3*t.s,heightAt(t.x,t.z)+3.9*t.s,t.z);
+    dummy.scale.set(t.s,t.s*0.92,t.s);dummy.rotation.set(0,t.x,0);},pineCols);
+  mk(pine2G,pineM,pines,t=>{dummy.position.set(t.x-Math.cos(t.x)*0.25*t.s,heightAt(t.x,t.z)+5.5*t.s,t.z+0.2*t.s);
+    dummy.scale.setScalar(t.s);dummy.rotation.set(0,t.z,0);},pineCols.slice().reverse());
+  mk(pine3G,pineM,pines,t=>{dummy.position.set(t.x,heightAt(t.x,t.z)+7.0*t.s,t.z);
+    dummy.scale.setScalar(t.s);dummy.rotation.set(0,t.x+t.z,0);},pineCols);
+  const broad=pines.filter((t,i)=>i%3===0);
+  const broadList=[];for(const t of broad){broadList.push({...t,dx:0,dy:5.2,r:1.5});
+    broadList.push({...t,dx:0.9,dy:4.4,r:1.05});broadList.push({...t,dx:-0.9,dy:4.6,r:1.1});}
+  mk(leafG,mat(0xffffff),broadList,t=>{dummy.position.set(t.x+t.dx*t.s,heightAt(t.x,t.z)+t.dy*t.s,t.z);
+    dummy.scale.set(t.s*t.r,t.s*t.r*0.78,t.s*t.r);dummy.rotation.set(0,t.x,0);},
+    [0x5d8a4c,0x6d9a54,0x527e44,0x7aa85e]);
+  mk(bamG,bamM,bams,t=>{dummy.position.set(t.x,heightAt(t.x,t.z)+3.1*t.s,t.z);
+    dummy.scale.setScalar(t.s);dummy.rotation.set(0.04,0,0.03);});
+  // 竹叶簇（每竿两簇，错落）
+  const leafList=[];for(const t of bams){leafList.push({...t,dy:5.6,dx:0.3});leafList.push({...t,dy:4.6,dx:-0.35});}
+  mk(leafG,mat(0xffffff),leafList,t=>{dummy.position.set(t.x+t.dx*t.s,heightAt(t.x,t.z)+t.dy*t.s,t.z);
+    dummy.scale.set(t.s*1.15,t.s*0.62,t.s*1.15);dummy.rotation.set(0,t.x*2,0);},[0x5d8f4e,0x6d9c58,0x527f46]);
+  mk(new THREE.DodecahedronGeometry(0.9,0),texMat(TEX.stone,0xc2c6bc),rocks,t=>{
+    dummy.position.set(t.x,heightAt(t.x,t.z)+0.32*t.s,t.z);
+    dummy.scale.set(t.s,t.s*0.72,t.s*0.88);dummy.rotation.set(t.rot*0.3,t.rot,t.rot*0.2);},
+    [0xb8bcb2,0xa8b09e,0xc4c2b4,0x9aa894]); // 苔色差
+  for(const t of trees)blobShadow(t.x,t.z,2.1*t.s,2.1*t.s);
+  // 近景草丛/野花点缀（村内道路两侧，实例化低成本）
+  const tuftG=new THREE.ConeGeometry(0.3,0.55,6),tufts=[];
+  for(let i=0;i<220;i++){const x=-58+rnd()*116,z=-58+rnd()*116;
+    if(roadFactor(x,z)>0.35||Math.abs(x-SCENE.river.x)<7)continue;
+    if(SCENE.buildings.some(b=>Math.abs(x-b.x)<b.w/2+1.4&&Math.abs(z-b.z)<b.d/2+1.4))continue;
+    tufts.push({x,z,s:0.7+rnd()*0.9});}
+  mk(tuftG,mat(0xffffff),tufts,t=>{dummy.position.set(t.x,heightAt(t.x,t.z)+0.24*t.s,t.z);
+    dummy.scale.setScalar(t.s);dummy.rotation.set((rnd()-0.5)*0.2,rnd()*3,(rnd()-0.5)*0.2);},
+    [0x6d9a52,0x7fa85e,0x5d8a48,0x93b468]);
+  const flowerG=new THREE.SphereGeometry(0.09,7,6),flowers=[];
+  for(let i=0;i<70;i++){const t=tufts[(rnd()*tufts.length)|0];if(t)flowers.push(t);}
+  mk(flowerG,mat(0xffffff,0.6),flowers,t=>{dummy.position.set(t.x+0.2,heightAt(t.x,t.z)+0.52*t.s,t.z+0.15);
+    dummy.scale.setScalar(1);dummy.rotation.set(0,0,0);},[0xe8c8d8,0xf2e2a0,0xd88a9a,0xf6f0e0]);
+}
+// 静态几何合批：同父级同材质网格合并为1个drawcall（视觉不变，碰撞/导航数据独立不受影响）
+function mergeStatic(group){
+  for(const child of [...group.children]) if(child.isGroup) mergeStatic(child);
+  const byKey=new Map();
+  for(const child of [...group.children]){
+    if(!child.isMesh||child.isInstancedMesh) continue;
+    const k=child.material.uuid+'/'+child.castShadow+'/'+child.receiveShadow+'/'+child.renderOrder;
+    if(!byKey.has(k))byKey.set(k,[]);
+    byKey.get(k).push(child);
+  }
+  for(const meshes of byKey.values()){
+    if(meshes.length<2) continue;
+    const pos=[],nor=[],uv=[];
+    for(const m of meshes){
+      m.updateMatrix();
+      let g=m.geometry.index?m.geometry.toNonIndexed():m.geometry.clone();
+      g.applyMatrix4(m.matrix);
+      const pa=g.attributes.position,na=g.attributes.normal,ua=g.attributes.uv;
+      for(let i=0;i<pa.count;i++){
+        pos.push(pa.getX(i),pa.getY(i),pa.getZ(i));
+        nor.push(na?na.getX(i):0,na?na.getY(i):1,na?na.getZ(i):0);
+        uv.push(ua?ua.getX(i):0,ua?ua.getY(i):0);
+      }
+      group.remove(m);
+    }
+    const geo=new THREE.BufferGeometry();
+    geo.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));
+    geo.setAttribute('normal',new THREE.Float32BufferAttribute(nor,3));
+    geo.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));
+    geo.computeBoundingSphere();
+    const merged=new THREE.Mesh(geo,meshes[0].material);
+    merged.castShadow=meshes[0].castShadow;merged.receiveShadow=meshes[0].receiveShadow;
+    merged.renderOrder=meshes[0].renderOrder;
+    group.add(merged);
+  }
+}
+function makeLabel(text){
+  const c=document.createElement('canvas');c.width=256;c.height=64;
+  const ctx=c.getContext('2d');ctx.font='bold 32px sans-serif';ctx.textAlign='center';
+  ctx.fillStyle='rgba(24,36,28,0.55)';const w=ctx.measureText(text).width+28;
+  ctx.beginPath();ctx.roundRect((256-w)/2,8,w,48,12);ctx.fill();
+  ctx.fillStyle='#fff8e8';ctx.fillText(text,128,44);
+  const sp=new THREE.Sprite(new THREE.SpriteMaterial({map:new THREE.CanvasTexture(c),transparent:true,depthTest:false}));
+  sp.scale.set(4.2,1.05,1);return sp;
+}
+// ---- 人物 ----
+finalizeBlobShadows();
+mergeStatic(scene); // 全场景静态合批（建筑/桥/篱笆横杆/岸石/石灯/稻草人等）
+const playerMesh=makeCharacter('player'); mergeStatic(playerMesh.group); scene.add(playerMesh.group);
+const playerBlob=blobShadow(SCENE.spawn.x,SCENE.spawn.z,0.62,0.62); // 角色接触阴影随行
+const npcMeshes=SCENE.npcs.map(n=>{
+  const p=makeCharacter(n.person_id);
+  p.group.position.set(n.x,heightAt(n.x,n.z),n.z); p.group.rotation.y=n.heading;
+  const label=makeLabel(n.name); label.position.y=p.spec.height+0.55; label.scale.set(2.6,0.65,1);
+  p.group.add(label); debugLabels.push(label); mergeStatic(p.group); scene.add(p.group);
+  return {...p,def:n};
+});
+
+// ---- 状态与输入（手机摇杆为主：左半屏触摸唤出液态玻璃小摇杆，松手隐藏；默认奔跑无奔跑键）----
+const player={x:SCENE.spawn.x,z:SCENE.spawn.z,y:0,heading:SCENE.spawn.heading,speed:0,moving:false,running:false};
+player.y=heightAt(player.x,player.z);
+let camYaw=0,camPitch=0.42,camDist=8.5,prevHeading=player.heading;
+const keys={};
+addEventListener('keydown',e=>{keys[e.code]=true;if(e.code==='Space')e.preventDefault();
+  if(e.code==='KeyE'||e.code==='Enter')tryInteract();
+  if(e.code==='Escape')closeDialogue();});
+addEventListener('keyup',e=>keys[e.code]=false);
+const joy={x:0,y:0,mag:0,active:false,id:null,ox:0,oy:0};
+const joyEl=document.getElementById('joy'),knob=document.getElementById('knob');
+const JOY_R=44;
+function joyShow(x,y){ // 安全边距：摇杆不贴边不溢出
+  const cx=Math.max(58,Math.min(innerWidth*0.5-8,x)),cy=Math.max(58,Math.min(innerHeight-58,y));
+  joyEl.style.left=(cx-JOY_R-4)+'px';joyEl.style.top=(cy-JOY_R-4)+'px';joyEl.classList.add('show');}
+function joyHide(){joy.active=false;joy.id=null;joy.x=joy.y=joy.mag=0;joyEl.classList.remove('show');
+  knob.style.transform='translate(-50%,-50%)';}
+renderer.domElement.addEventListener('pointerdown',e=>{
+  if(dialogueOpen)return;
+  if(e.clientX<innerWidth*0.5&&e.pointerType!=='mouse'){ // 左半屏触摸唤出摇杆
+    joy.active=true;joy.id=e.pointerId;joy.ox=e.clientX;joy.oy=e.clientY;joyShow(e.clientX,e.clientY);
+  } else drag={x:e.clientX,y:e.clientY,id:e.pointerId};
+});
+let drag=null;
+addEventListener('pointermove',e=>{
+  if(joy.active&&e.pointerId===joy.id){
+    let dx=(e.clientX-joy.ox)/JOY_R,dy=(e.clientY-joy.oy)/JOY_R;
+    const l=Math.hypot(dx,dy); if(l>1){dx/=l;dy/=l;}
+    joy.x=dx;joy.y=dy;joy.mag=Math.min(1,l);
+    knob.style.transform=`translate(calc(-50% + ${dx*30}px),calc(-50% + ${dy*30}px))`;
+  } else if(drag&&e.pointerId===drag.id){
+    camYaw-=(e.clientX-drag.x)*0.005;camPitch+=(e.clientY-drag.y)*0.004;
+    camPitch=Math.max(-0.15,Math.min(1.15,camPitch));drag={x:e.clientX,y:e.clientY,id:e.pointerId};
+  }});
+const endPointer=e=>{if(joy.active&&e.pointerId===joy.id)joyHide();if(drag&&e.pointerId===drag.id)drag=null;};
+addEventListener('pointerup',endPointer); addEventListener('pointercancel',endPointer);
+addEventListener('wheel',e=>{camDist=Math.max(3.5,Math.min(16,camDist+e.deltaY*0.01));},{passive:true});
+
+// ---- NPC交互弹窗（东方幻想风格，关闭回场景；远距明示原因）----
+let dialogueOpen=false,talkingId=null;
+const promptEl=document.getElementById('prompt'),dlgEl=document.getElementById('dialogue');
+function tryInteract(){
+  if(dialogueOpen){closeDialogue();return;}
+  const st=interactionState(player);
+  if(!st.canInteract){ showToast(st.reason); return; }
+  const t=st.target, d=t.kind==='npc'?DIALOGUES[t.id]:t.dialogue;
+  dialogueOpen=true; talkingId=t.kind==='npc'?t.id:null;
+  document.getElementById('dlgTitle').textContent=d.title;
+  document.getElementById('dlgBody').innerHTML=d.lines.map(l=>`<p>「${l}」</p>`).join('')+`<p class="note">${d.note}</p>`;
+  dlgEl.classList.add('show'); promptEl.classList.remove('show');
+}
+function closeDialogue(){ if(!dialogueOpen)return; dialogueOpen=false;talkingId=null;dlgEl.classList.remove('show'); }
+document.getElementById('dlgClose').addEventListener('click',closeDialogue);
+promptEl.addEventListener('click',()=>{ if (nearestMonster && nearestMonster.data.dist < 7 && !battleState) showEncounter(nearestMonster.data); else if (pendingArrivalTask) confirmArrivalInteract(); else tryInteract(); });
+let toastTimer=0;
+function showToast(msg){const el=document.getElementById('toast');el.textContent=msg;el.classList.add('show');
+  clearTimeout(toastTimer);toastTimer=setTimeout(()=>el.classList.remove('show'),2200);}
+
+
+// ---- 第三步：任务栏/自动赶路/途中事件/到达确认/阿禾分支 ----
+const travel = new TravelController();
+let storyState = null, storyMeta = null, checkpointIndex = 0, travelId = null, pendingArrivalTask = null;
+const taskListEl = document.getElementById('taskList'), travelBarEl = document.getElementById('travelbar');
+const CAT = { mainline:'主线', side:'支线', commission:'委托' };
+async function api(path, body) {
+  let r;
+  try {
+    r = await fetch(API_CFG.apiUrl(path), { method: body ? 'POST' : 'GET',
+      headers: { 'Content-Type':'application/json',
+        ...(API_CFG.publishableKey ? { apikey: API_CFG.publishableKey } : {}),
+        ...(token ? { Authorization:'Bearer '+token } : {}) },
+      body: body ? JSON.stringify(body) : undefined });
+  } catch (e) {
+    const c = classifyFetchError(e);
+    return { status: 0, j: { ok:false, error:c.message, errorKind:c.kind } };
+  }
+  return { status: r.status, j: await r.json().catch(() => ({})) };
+}
+async function loadStory() {
+  const m = await api('/story/meta'); storyMeta = m.j;
+  if (token && characterId) {
+    const r = await api(`/story?characterId=${characterId}`);
+    if (r.j.ok) storyState = r.j.story;
+  }
+  if (!storyState) { // 游客本地状态（不存档，明示）
+    storyState = { guest: true, tasks: storyMeta.tasks.map(t => ({ ...t, objective:t.objectives[0], state: t.task_id==='task_main_yaoshi_report'||t.task_id==='task_main_bridge_alt' ? 'locked' : 'available', progress: 0 })) };
+  }
+  renderTasks();
+}
+function renderTasks() {
+  if (!storyState) return;
+  const show = storyState.tasks.filter(t => t.state !== 'locked');
+  taskListEl.innerHTML = show.map(t => {
+    const done = t.state === 'completed';
+    const dist = Math.hypot(player.x - t.objective.target.x, player.z - t.objective.target.z);
+    return `<div class="task ${done?'done':''}" data-task="${t.task_id}">
+      <span class="cat">${CAT[t.category]||t.category}</span><b>${t.title}</b>${done?' ✓':''}
+      <div class="obj">${done ? '已完成' : t.objective.text + ` · 约${dist.toFixed(0)}米`}</div></div>`;
+  }).join('') || '暂无任务';
+  taskListEl.querySelectorAll('.task').forEach(el =>
+    el.addEventListener('click', () => startTravel(el.dataset.task)));
+}
+document.getElementById('taskToggle').parentElement.addEventListener('click', () => {
+  const hide = taskListEl.style.display !== 'none';
+  taskListEl.style.display = hide ? 'none' : '';
+  document.getElementById('taskToggle').textContent = hide ? '展开' : '收起';
+});
+function showTravelBar(text) {
+  travelBarEl.style.display = 'block';
+  travelBarEl.innerHTML = `${text} <button id="travelCancel">取消赶路</button>`;
+  document.getElementById('travelCancel').addEventListener('click', async () => {
+    travel.cancel(); travelBarEl.style.display = 'none'; showToast('已取消赶路，恢复手动控制');
+    if (token && characterId) await api('/story/travel', { characterId, op:'cancel' });
+  });
+}
+async function startTravel(taskId) {
+  const task = storyState.tasks.find(t => t.task_id === taskId);
+  if (!task || task.state === 'completed' || task.state === 'locked') { showToast('该任务当前不可赶路'); return; }
+  if (dialogueOpen) return;
+  const r = travel.plan(task, player);
+  if (!r.ok) { showToast(r.reason || '路线不可达'); return; }
+  travelId = 'travel_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+  checkpointIndex = 0;
+  showTravelBar(`前往「${task.title}」约${r.length.toFixed(0)}米`);
+  showToast('自动赶路中，摇杆/按键可随时接管');
+  if (token && characterId) {
+    const res = await api('/story/travel', { characterId, op:'start', task_id: taskId, travel_id: travelId,
+      x: player.x, z: player.z, place_id: SCENE.place_id, path_length: Math.round(r.length) });
+    if (!res.j.ok) { travel.cancel(); travelBarEl.style.display='none'; showToast(res.j.error || '服务端拒绝赶路'); }
+  }
+}
+async function interruptTravel(reason) {
+  if (travel.state !== 'TRAVELING') return;
+  travel.interrupt(reason);
+  showTravelBar('已接管控制，点任务可重新赶路');
+  if (token && characterId) await api('/story/travel', { characterId, op:'pause' });
+}
+async function onCheckpoint() {
+  travel.checkpointDone();
+  if (!token || !characterId) return; // 游客不触发服务端事件
+  checkpointIndex++;
+  const r = await api('/story/event', { characterId, travel_id: travelId, checkpoint_index: checkpointIndex,
+    x: +player.x.toFixed(2), z: +player.z.toFixed(2), place_id: SCENE.place_id });
+  if (r.j.event) { travel.interrupt('途中事件'); showRoadEvent(r.j.event); }
+}
+function openChoiceDialogue(title, bodyHtml, choices, onChoice) {
+  dialogueOpen = true;
+  document.getElementById('dlgTitle').textContent = title;
+  document.getElementById('dlgBody').innerHTML = bodyHtml +
+    choices.map(c => `<button class="choicebtn" data-choice="${c.choice_id}">${c.text}</button>`).join('');
+  dlgEl.classList.add('show'); promptEl.classList.remove('show');
+  dlgEl.querySelectorAll('.choicebtn').forEach(b =>
+    b.addEventListener('click', () => onChoice(b.dataset.choice)));
+}
+function showRoadEvent(ev) {
+  showToast('途中：' + ev.title);
+  openChoiceDialogue(ev.title, `<p>${ev.scene}</p>`, ev.choices, async (choiceId) => {
+    const r = await api('/story/event', { characterId, op:'resolve', choice_id: choiceId,
+      requestId: 'road_' + travelId + '_' + checkpointIndex });
+    closeDialogue();
+    showToast(r.j.result_text || '已处理');
+    if (r.j.story) { storyState = r.j.story; renderTasks(); }
+    // 处理完可继续赶路：重新规划
+    if (travel.task) startTravel(travel.task.task_id);
+  });
+}
+async function onArriveCheck() {
+  const task = travel.task; if (!task) return;
+  // 转向目标
+  player.heading = Math.atan2(task.objective.target.x - player.x, task.objective.target.z - player.z);
+  if (token && characterId) {
+    const r = await api('/story/travel', { characterId, op:'arrive', task_id: task.task_id,
+      x: +player.x.toFixed(2), z: +player.z.toFixed(2), place_id: SCENE.place_id });
+    if (!r.j.ok) { showToast(r.j.error || '到达校验未通过'); travel.set('PAUSED','到达校验未通过'); return; }
+    storyState = r.j.story; renderTasks();
+  }
+  travel.confirmArrived();
+  travelBarEl.style.display = 'none';
+  pendingArrivalTask = task.task_id;
+  promptEl.textContent = `已到达：${task.title}（点此确认交互）`;
+  promptEl.classList.add('show');
+}
+async function confirmArrivalInteract() {
+  const taskId = pendingArrivalTask; if (!taskId) return;
+  pendingArrivalTask = null; promptEl.classList.remove('show');
+  if (taskId === 'task_main_ahe_herb') {
+    openChoiceDialogue('阿禾 · 溪湾边',
+      '<p>「你来啦？」阿禾把篮子往身后挪了挪，草叶上还沾着水珠，「这篮青草要送去药师堂，可沉了。」</p>',
+      storyMeta.aheChoices, async (choiceId) => {
+        if (token && characterId) {
+          const r = await api('/story/interact', { characterId, task_id: taskId, choice_id: choiceId,
+            x: player.x, z: player.z, place_id: SCENE.place_id, requestId: 'ahe_' + characterId });
+          closeDialogue();
+          if (r.j.ok) { showResult('阿禾', r.j.immediate_text); storyState = r.j.story; }
+          else showToast(r.j.error || '交互失败');
+        } else { closeDialogue(); showResult('阿禾（游客演示，不存档）', '选择已记录在本地演示中，登录后选择才会写入存档并产生后续影响。');
+          storyState.tasks.find(t=>t.task_id===taskId).state='completed';
+          storyState.tasks.find(t=>t.task_id==='task_main_yaoshi_report').state='available'; }
+        renderTasks();
+      });
+    return;
+  }
+  const task = storyState.tasks.find(t => t.task_id === taskId);
+  openChoiceDialogue(task.title, `<p>${task.summary}</p>`,
+    [{ choice_id:'confirm', text:'把事情说清' }, { choice_id:'later', text:'先不说，稍后再来' }],
+    async (choiceId) => {
+      closeDialogue();
+      if (choiceId === 'later') { showToast('任务进度保留，点任务可再次赶来'); return; }
+      if (token && characterId) {
+        const r = await api('/story/interact', { characterId, task_id: taskId,
+          x: player.x, z: player.z, place_id: SCENE.place_id, requestId: 'task_' + taskId + '_' + characterId });
+        if (r.j.ok) { showResult(task.title, r.j.immediate_text); storyState = r.j.story; }
+        else showToast(r.j.error || '交互失败');
+      } else { showResult(task.title + '（游客演示）', '已完成本地演示，登录后写入存档。');
+        task.state = 'completed'; }
+      renderTasks();
+    });
+}
+function showResult(title, text) {
+  dialogueOpen = true;
+  document.getElementById('dlgTitle').textContent = title;
+  document.getElementById('dlgBody').innerHTML = `<p>${text}</p>`;
+  dlgEl.classList.add('show');
+}
+
+
+// ---- 第四步：妖兽生态同步 / 遭遇 / 3D战斗面板（服务端权威，游客只看不结算）----
+const monsterMeshes = new Map(); // monster_id -> {mesh,data,tx,tz,speed}
+let ecologyState = null, battleState = null, nearestMonster = null, encounterCooldownUntil = 0;
+const battleEl = document.getElementById('battle');
+async function loadEcologyMeta() {
+  try {
+    const r = await api('/ecology/meta');
+    for (const sp of r.j.spawns || []) {
+      if (monsterMeshes.has(sp.monster_id)) continue;
+      const mesh = makeMonster(sp.visual); mergeStatic(mesh.group);
+      mesh.group.position.set(sp.x, heightAt(sp.x, sp.z), sp.z);
+      scene.add(mesh.group);
+      monsterMeshes.set(sp.monster_id, { mesh, tx: sp.x, tz: sp.z, speed: 0,
+        data: { monster_id: sp.monster_id, monster_name: '未知妖兽', current_state: 'forage',
+          x: sp.x, z: sp.z, heading: 0, known_level: 0, sign_text: sp.sign_text, dist: null } });
+    }
+  } catch { /* 服务端未连：无妖兽明示于状态栏，不冒充 */ }
+}
+function applyEcology(eco) {
+  if (!eco) return;
+  ecologyState = eco;
+  for (const m of eco.monsters || []) {
+    const e = monsterMeshes.get(m.monster_id); if (!e) continue;
+    e.speed = Math.hypot(m.x - e.data.x, m.z - e.data.z);
+    e.data = m; e.tx = m.x; e.tz = m.z;
+  }
+  if (eco.battle3d) showBattle(eco.battle3d);
+}
+let ecologyTimer = 0;
+async function ecologyTick(now) {
+  if (now - ecologyTimer < 1000) return;
+  ecologyTimer = now;
+  if (!token || !characterId) return; // 游客：妖兽静态觅食演示，不结算
+  try {
+    const r = await api('/ecology/tick', { characterId, x: +player.x.toFixed(2), z: +player.z.toFixed(2),
+      place_id: SCENE.place_id, dt: 1 });
+    if (r.j.ok) {
+      applyEcology(r.j.ecology);
+      for (const ev of r.j.events || []) {
+        if (ev.type === 'detected') onMonsterDetected(ev.monster_id);
+        else if (ev.type === 'alert') showToast('附近妖兽警觉起来了');
+        else if (ev.type === 'flee') showToast('妖兽受惊逃离');
+        else if (ev.type === 'deaggro') showToast('妖兽放弃追击，返回栖息地');
+      }
+      if (r.j.taskUpdate) { showToast('已避开妖兽安全通过'); loadStory(); }
+    }
+  } catch { /* 网络抖动下轮再试 */ }
+}
+function onMonsterDetected(monsterId) {
+  const e = monsterMeshes.get(monsterId); if (!e || battleState || dialogueOpen) return;
+  if (performance.now() < encounterCooldownUntil) return;
+  if (travel.state === 'TRAVELING') interruptTravel('遭遇妖兽');
+  showEncounter(e.data);
+}
+function showEncounter(m) {
+  const name = m.known_level >= 1 ? m.monster_name : '未知妖兽';
+  openChoiceDialogue(`遭遇 · ${name}`,
+    `<p>${m.known_level >= 1 ? (m.behavior_hint || '') : '林影里有双眼睛盯着你，轮廓看不真切。'}</p>
+     <p class="note">${m.sign_text || ''} 距离约${m.dist ?? '?'}米。不强制战斗，可观察、规避或撤离。</p>`,
+    [{ choice_id: 'fight', text: '迎战' }, { choice_id: 'observe', text: '观察辨识' },
+     { choice_id: 'avoid', text: '避开它' }, { choice_id: 'evacuate', text: '撤回村里' }],
+    async (choiceId) => {
+      closeDialogue();
+      encounterCooldownUntil = performance.now() + 8000;
+      if (!token || !characterId) { showToast('游客演示：登录后战斗/观察才结算存档'); return; }
+      if (choiceId === 'fight') {
+        const r = await api('/battle3d', { characterId, op: 'start', monster_id: m.monster_id,
+          x: player.x, z: player.z, place_id: SCENE.place_id, source: 'encounter' });
+        if (r.j.ok) { applyEcology(r.j.ecology); showBattle(r.j.battle3d); }
+        else showToast(r.j.error || '无法交战');
+      } else if (choiceId === 'observe') {
+        const r = await api('/ecology/action', { characterId, op: 'observe', monster_id: m.monster_id,
+          x: player.x, z: player.z, place_id: SCENE.place_id });
+        if (r.j.ok) {
+          const mm = r.j.monster;
+          showResult(`${mm.monster_name} · 辨识`,
+            `${mm.realm_band}境 · 气血${mm.attributes.hp} 攻击${mm.attributes.atk} · 技能「${mm.skills[0].name}」${mm.skills[0].desc}。警戒${mm.alert_range}米，侦测${mm.detection_range}米。可能掉落：${mm.drop_hint.join('、')}。`);
+          if (r.j.story) { storyState = r.j.story; renderTasks(); }
+          const e = monsterMeshes.get(m.monster_id); if (e) e.data = mm;
+        } else showToast(r.j.error || '观察失败');
+      } else {
+        const r = await api('/ecology/action', { characterId, op: choiceId, monster_id: m.monster_id,
+          x: player.x, z: player.z, place_id: SCENE.place_id });
+        showToast(r.j.note || r.j.error || '已处理');
+        if (r.j.ecology) applyEcology(r.j.ecology);
+      }
+    });
+}
+function hpBar(hp, max) {
+  const pct = Math.max(0, Math.min(100, hp / max * 100));
+  return `<div class="hpbar"><i style="width:${pct}%"></i></div>`;
+}
+function showBattle(b) {
+  if (!b) return;
+  battleState = b;
+  battleEl.classList.add('show');
+  const log = (b.log || []).slice(-4).map(l => `<div>${l.text}</div>`).join('');
+  battleEl.innerHTML = `
+    <div class="bhead"><b>${b.monster_name}</b><span>第${b.exchange}次交锋 · 撤退率${b.retreat_rate}%</span></div>
+    ${hpBar(b.monster.hp, b.monster.maxHp)}<div class="bnum">妖兽气血 ${b.monster.hp}/${b.monster.maxHp} · ${b.monster.current_state}</div>
+    ${hpBar(b.player.hp, b.player.maxHp)}<div class="bnum">你的气血 ${b.player.hp}/${b.player.maxHp}${b.player.shield ? ` · 护盾${b.player.shield}` : ''}</div>
+    <div class="blog">${log}</div>
+    <div class="bbtns">
+      <button data-act="attack">攻击</button><button data-act="skill">功法</button>
+      <button data-act="defend">防御</button><button data-act="pill">服丹(${b.pill.used}/${b.pill.maxPerBattle})</button>
+      <button data-act="artifact">照水月华</button><button data-act="retreat">撤退</button>
+    </div>`;
+  battleEl.querySelectorAll('button').forEach(btn =>
+    btn.addEventListener('click', () => battleAct(btn.dataset.act)));
+}
+async function battleAct(action) {
+  if (!battleState) return;
+  const body = { characterId, op: 'act', action, x: +player.x.toFixed(2), z: +player.z.toFixed(2),
+    place_id: SCENE.place_id, requestId: 'b3d_' + battleState.battle_id + '_' + battleState.exchange + '_' + action };
+  if (action === 'skill') body.skillId = (storyState && window.__fcSkillId) || 'xiwen';
+  const r = await api('/battle3d', body);
+  if (!r.j.ok) { showToast(r.j.error || '行动失败'); return; }
+  if (r.j.ecology) applyEcology(r.j.ecology);
+  if (r.j.story) { storyState = r.j.story; renderTasks(); }
+  if (r.j.done) {
+    battleState = null; battleEl.classList.remove('show');
+    const drops = (r.j.drops || []).filter(d => d.got).map(d => `${d.item_id}×${d.qty}`).join('、');
+    const title = { victory: '战斗胜利', defeat: '不敌重伤', retreated: '成功撤退',
+      beast_fled: '妖兽逃离', draw: '缠斗未决' }[r.j.outcome] || '战斗结束';
+    const extra = r.j.outcome === 'victory' ? `掉落：${drops || '无'}。已回到3D世界原地。`
+      : r.j.outcome === 'defeat' ? '重伤调息中，修炼暂停。已回到3D世界原地，未被传送。'
+      : r.j.outcome === 'beast_fled' ? '妖兽逃离，不计击败、无掉落。'
+      : '已回到3D世界原地，位置未被传送。';
+    const resume = r.j.travelResume ? '原赶路已暂停，点任务可继续/重新规划，或取消。' : '';
+    showResult(title, extra + resume);
+    if (r.j.travelResume) showTravelBar('战斗结束，点任务继续赶路');
+  } else showBattle(r.j.battle3d);
+}
+function updateMonsters(dt, t) {
+  nearestMonster = null;
+  for (const e of monsterMeshes.values()) {
+    const g = e.mesh.group;
+    const dx = e.tx - g.position.x, dz = e.tz - g.position.z;
+    const d = Math.hypot(dx, dz);
+    const step = Math.min(d, dt * 4.5);
+    if (d > 0.02) { g.position.x += dx / d * step; g.position.z += dz / d * step; }
+    g.position.y = heightAt(g.position.x, g.position.z);
+    const targetHeading = e.data.heading ?? g.rotation.y;
+    let dh = targetHeading - g.rotation.y;
+    while (dh > Math.PI) dh -= Math.PI * 2; while (dh < -Math.PI) dh += Math.PI * 2;
+    g.rotation.y += dh * Math.min(1, dt * 6);
+    const distP = Math.hypot(player.x - g.position.x, player.z - g.position.z);
+    e.data.dist = +distP.toFixed(1);
+    if (distP < 9 && e.data.current_state !== 'dead' && (!nearestMonster || distP < nearestMonster.data.dist))
+      nearestMonster = e;
+    e.mesh.group.visible = distP < 48 && e.data.current_state !== 'gone'; // 远距妖兽不渲染，保draw基线
+    if (e.mesh.group.visible) animateMonster(e.mesh, e.data.current_state, d > 0.1 ? 2.5 : 0, dt, t);
+  }
+}
+
+// ---- 服务端衔接 ----
+const token=localStorage.getItem('fc_token')||'';
+let characterId=null,lastSave=0;
+const statusEl=document.getElementById('status');
+async function initFromServer(){
+  if(!token){statusEl.textContent='游客演示（未登录）：位置不存档。';return;}
+  try{const r=await fetch(API_CFG.apiUrl('/characters'),{headers:{...(API_CFG.publishableKey?{apikey:API_CFG.publishableKey}:{}),Authorization:'Bearer '+token}});
+    const j=await r.json();const c=(j.characters||[])[0];
+    if(c){characterId=c.id;
+      if(c.pos&&c.pos.place_id===SCENE.place_id){player.x=c.pos.x;player.z=c.pos.z;player.heading=c.pos.heading||0;}
+      statusEl.textContent=`已登录：${c.name} · ${c.location} 位置自动存档`;}
+  }catch{statusEl.textContent='服务端未连接：本地演示模式';}
+}
+async function savePos(){ if(!token||!characterId)return;
+  try{await fetch(API_CFG.apiUrl('/position'),{method:'POST',headers:{'Content-Type':'application/json',...(API_CFG.publishableKey?{apikey:API_CFG.publishableKey}:{}),Authorization:'Bearer '+token},
+    body:JSON.stringify({characterId,place_id:SCENE.place_id,x:+player.x.toFixed(2),z:+player.z.toFixed(2),heading:+player.heading.toFixed(3)})});}catch{} }
+applyDebugMode();
+loadEcologyMeta().then(() => initFromServer()).then(() => loadStory()).then(async () => { if (token && characterId) { const r = await api('/ecology?characterId=' + characterId); if (r.j.ok) applyEcology(r.j.ecology); } });
+addEventListener('beforeunload',()=>{if(token&&characterId)fetch(API_CFG.apiUrl('/position'),
+  {method:'POST',keepalive:true,headers:{'Content-Type':'application/json',...(API_CFG.publishableKey?{apikey:API_CFG.publishableKey}:{}),Authorization:'Bearer '+token},
+   body:JSON.stringify({characterId,place_id:SCENE.place_id,x:player.x,z:player.z,heading:player.heading})}).catch(()=>{});});
+
+function resize(){renderer.setSize(innerWidth,innerHeight);camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();}
+addEventListener('resize',resize);resize();
+
+const hud=document.getElementById('hud');
+let last=performance.now(),fpsN=0,fpsT=0,fps=0,frameMs=0,frameNo=0;
+window.__perf={fps:0,frameMs:0,drawCalls:0,triangles:0};
+function loop(now){
+  requestAnimationFrame(loop);
+  const t0=performance.now();
+  const dt=Math.min(0.05,(now-last)/1000);last=now;
+  fpsN++;fpsT+=dt;if(fpsT>=0.5){fps=Math.round(fpsN/fpsT);fpsN=0;fpsT=0;}
+  const kbF=(keys.KeyW||keys.ArrowUp?1:0)-(keys.KeyS||keys.ArrowDown?1:0);
+  const kbS=(keys.KeyD||keys.ArrowRight?1:0)-(keys.KeyA||keys.ArrowLeft?1:0);
+  const manualMag = Math.hypot(kbF-joy.y, kbS+joy.x);
+  if (!dialogueOpen && travel.state==='TRAVELING' && manualMag > 0.25) interruptTravel('手动接管');
+  let input;
+  if (dialogueOpen) input = {forward:0,strafe:0,camYaw};
+  else if (travel.state==='TRAVELING') {
+    const st = travel.step(player, dt);
+    if (st.arrived) { input = {forward:0,strafe:0,camYaw}; onArriveCheck(); }
+    else if (st.moving) {
+      if (st.checkpointDue) onCheckpoint();
+      // 期望世界方向→stepMovement输入（forward向量=(-sin,-cos)）
+      input = { forward: st.mag, strafe: 0, camYaw: Math.atan2(-st.dirX, -st.dirZ) };
+    } else input = {forward:0,strafe:0,camYaw};
+  } else input = {forward:kbF-joy.y,strafe:kbS+joy.x,camYaw};
+  stepMovement(player,input,dt);
+  const turnRate=dt>0?(player.heading-prevHeading)/dt:0; prevHeading=player.heading;
+  playerMesh.group.position.set(player.x,player.y,player.z);
+  playerBlob.position.set(player.x,player.y+0.05,player.z);
+  playerMesh.group.rotation.y=player.heading;
+  animateCharacter(playerMesh,player.speed,dt,now/1000,{turnRate});
+  for(const p of npcMeshes){
+    const dx=player.x-p.def.x,dz=player.z-p.def.z,dist=Math.hypot(dx,dz);
+    if(dist>42&&talkingId!==p.def.person_id) continue; // 远距NPC跳过动画更新（不可见细节）
+    let look=0;
+    if(dist<9){ let want=Math.atan2(dx,dz)-p.def.heading;
+      while(want>Math.PI)want-=Math.PI*2;while(want<-Math.PI)want+=Math.PI*2; look=want; }
+    animateCharacter(p,0,dt,now/1000,{lookYaw:look,talking:talkingId===p.def.person_id});
+  }
+  ecologyTick(now); updateMonsters(dt, now/1000);
+  // 接近提示（妖兽遭遇优先）
+  if(!dialogueOpen && !battleState && nearestMonster && nearestMonster.data.dist < 7){
+    promptEl.textContent=`⚔ ${nearestMonster.data.known_level>=1?nearestMonster.data.monster_name:'未知妖兽'}（点此遭遇处理）`;
+    promptEl.classList.add('show');
+  } else if(!dialogueOpen){ const st=interactionState(player);
+    if(st.canInteract){promptEl.textContent=`💬 ${st.prompt}（点此或按E）`;promptEl.classList.add('show');}
+    else promptEl.classList.remove('show'); }
+  waterMesh.position.y=-1.15+Math.sin(now/1400)*0.05;
+  if(waterMesh.userData.tex)waterMesh.userData.tex.offset.y=(now/26000)%1; // 水纹缓流
+  const cp=cameraPos(player,camYaw,camPitch,camDist);
+  camera.position.set(cp.x,cp.y,cp.z);
+  // 构图：注视点前移至角色前方，主角落画面中下偏中央，前方留探索空间
+  const fx=Math.sin(player.heading),fz=Math.cos(player.heading);
+  camera.lookAt(cp.lookX+fx*2.6,cp.lookY+0.55,cp.lookZ+fz*2.6);
+  sun.position.set(player.x+62,88,player.z+36);sun.target.position.set(player.x,0,player.z);
+  if(DEBUG&&(frameNo%15===0))hud.textContent=`石溪村 · ${player.x.toFixed(1)}, ${player.z.toFixed(1)} · ${player.running?'奔跑':player.moving?'行走':'站立'} · ${fps}fps`; // HUD降频，正式模式不写DOM
+  if(now-lastSave>3000&&player.moving){lastSave=now;savePos();}
+  frameNo++;
+  if(player.moving||travel.state==='TRAVELING'||frameNo%3===0)renderer.shadowMap.needsUpdate=true;
+  renderer.render(scene,camera);
+  frameMs=frameMs*0.9+(performance.now()-t0)*0.1;
+  window.__perf={fps,frameMs:+frameMs.toFixed(2),drawCalls:renderer.info.render.calls,triangles:renderer.info.render.triangles};
+}
+requestAnimationFrame(loop);
+window.__fc3d={player,scene,camera,renderer,SCENE,tryInteract,closeDialogue,travel,startTravel,confirmArrivalInteract,getStory:()=>storyState,monsterMeshes,showEncounter,showBattle,battleAct,getBattle:()=>battleState,API_CFG,
+  setCam:(y,p,d)=>{camYaw=y;camPitch=p;camDist=d;},teleport:(x,z,h)=>{player.x=x;player.z=z;if(h!==undefined)player.heading=h;}};
