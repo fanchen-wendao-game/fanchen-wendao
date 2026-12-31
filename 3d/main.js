@@ -285,6 +285,28 @@ for(const b of SCENE.buildings){
   const roofH=b.h*0.44,roofY=b.h*0.62+0.5;
   const roof=new THREE.Mesh(gableRoof(b.w,b.d,roofH),texMat(TEX.tiles,b.roof===0x6b5548?0xb99f8a:0xaebbc2,0.94));
   roof.position.y=roofY;roof.castShadow=roof.receiveShadow=true;g.add(roof);
+  // 屋面细节：分层瓦垄、檐口木椽与角部挑檐，避免整片纯色屋顶的低模观感。
+  const tileRibM=mat(0x53636b,0.88),rafterM=texMat(TEX.wood,0x8b7155);
+  const roofHalf=b.d/2+0.85,roofRise=roofH;
+  for(const side of [-1,1]){
+    for(let row=1;row<=5;row++){
+      const z=side*(roofHalf-row*(roofHalf/6));
+      const t=Math.abs(z)/roofHalf,yy=roofY+roofRise*(1-t)+0.035;
+      const rib=new THREE.Mesh(new THREE.CylinderGeometry(0.045,0.055,b.w+1.45,7),tileRibM);
+      rib.rotation.z=Math.PI/2;rib.position.set(0,yy,z);rib.castShadow=true;g.add(rib);
+    }
+    for(let col=-3;col<=3;col++){
+      const x=col*(b.w/7),len=Math.sqrt(roofHalf*roofHalf+roofRise*roofRise);
+      const beam=new THREE.Mesh(new THREE.CylinderGeometry(0.045,0.06,len,7),rafterM);
+      beam.position.set(x,roofY+roofRise/2,side*roofHalf/2);
+      beam.rotation.x=side*Math.atan2(roofRise,roofHalf);beam.castShadow=true;g.add(beam);
+    }
+  }
+  // 檐下斗拱短托木与外露椽头
+  for(const side of [-1,1])for(let x=-b.w/2+0.8;x<=b.w/2-0.5;x+=1.6){
+    const bracket=box(0.22,0.34,0.42,woodD,x,b.h*0.62+0.12,side*(b.d/2+0.22));
+    bracket.rotation.x=side*0.12;g.add(bracket);
+  }
   // 屋脊+脊端瓦当+檐口瓦当排
   g.add(box(b.w+1.5,0.2,0.42,mat(0x46545e),0,roofY+roofH+0.05,0));
   for(const s of [-1,1]){const end=box(0.34,0.42,0.5,mat(0x3e4c56),s*(b.w/2+0.72),roofY+roofH+0.16,0);
