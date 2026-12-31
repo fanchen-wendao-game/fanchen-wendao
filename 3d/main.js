@@ -330,6 +330,28 @@ for(const b of SCENE.buildings){
   const g=new THREE.Group(),y=heightAt(b.x,b.z);
   const wood=texMat(TEX.wood,0xb99a7c),woodD=texMat(TEX.wood,0x8a6f52);
   const wallM=texMat(TEX.plaster,b.wall),stoneM=texMat(TEX.stone,0xbdb8aa);
+  // 关键建筑采用独立门廊结构，形成猎户屋与药师堂不同的入口轮廓。
+  if(b.id==='house_shen'||b.id==='house_yaoshi'){
+    const porchW=b.id==='house_yaoshi'?5.2:4.4,porchD=1.9;
+    const porchZ=b.d/2+porchD*0.52;
+    g.add(box(porchW,0.22,porchD,stoneM,0,0.34,porchZ));
+    g.add(box(porchW+0.3,0.12,porchD+0.25,woodD,0,0.49,porchZ));
+    for(const x of [-1,1]){
+      const px=x*(porchW/2-0.22);
+      g.add(box(0.22,2.75,0.22,wood,px,1.85,b.d/2+porchD));
+      g.add(box(0.38,0.16,0.38,woodD,px,3.24,b.d/2+porchD));
+      g.add(box(0.34,0.16,0.34,woodD,px,0.48,b.d/2+porchD));
+    }
+    const canopy=new THREE.Mesh(gableRoof(porchW,porchD,0.62,0.34),roofM);
+    canopy.position.set(0,3.15,b.d/2+porchD*0.52);
+    canopy.scale.set(1,0.78,1.06);canopy.castShadow=canopy.receiveShadow=true;g.add(canopy);
+    g.add(box(porchW+0.4,0.14,0.2,woodD,0,3.22,b.d/2+porchD+0.06));
+    // 门廊两侧短栏杆与台阶，入口保持中间畅通。
+    for(const side of [-1,1]){
+      g.add(box(0.12,0.52,0.72,woodD,side*(porchW/2-0.12),0.82,porchZ+0.35));
+      g.add(box(0.9,0.14,0.48,stoneM,side*(porchW/2-0.62),0.20,b.d/2+porchD+0.34));
+    }
+  }
   // 墙面分区：下部石墙裙、上部灰泥、局部木骨架与外露梁枋，打破整面白盒。
   const wallBand=box(b.w+0.035,0.48,b.d+0.035,texMat(TEX.plaster,0xd4c7aa),0,0.94,0);
   g.add(wallBand);
