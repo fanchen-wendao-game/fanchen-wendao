@@ -1830,10 +1830,11 @@ function showBattle(b) {
   battleState = b;
   resetWorldInput();
   battleEl.classList.add('show');
-  const log = (b.log || []).slice(-4).map(l => `<div>${l.text}</div>`).join('');
+  // 战斗日志来自服务端，插入 innerHTML 前统一转义，避免文本被当作标签执行。
+  const log = (b.log || []).slice(-4).map(l => `<div>${escapeHtml(l.text)}</div>`).join('');
   battleEl.innerHTML = `
-    <div class="bhead"><b>${b.monster_name}</b><span>第${b.exchange}次交锋 · 撤退率${b.retreat_rate}%</span></div>
-    ${hpBar(b.monster.hp, b.monster.maxHp)}<div class="bnum">妖兽气血 ${b.monster.hp}/${b.monster.maxHp} · ${b.monster.current_state}</div>
+    <div class="bhead"><b>${escapeHtml(b.monster_name)}</b><span>第${escapeHtml(b.exchange)}次交锋 · 撤退率${escapeHtml(b.retreat_rate)}%</span></div>
+    ${hpBar(b.monster.hp, b.monster.maxHp)}<div class="bnum">妖兽气血 ${b.monster.hp}/${b.monster.maxHp} · ${escapeHtml(b.monster.current_state)}</div>
     ${hpBar(b.player.hp, b.player.maxHp)}<div class="bnum">你的气血 ${b.player.hp}/${b.player.maxHp}${b.player.shield ? ` · 护盾${b.player.shield}` : ''}</div>
     <div class="blog">${log}</div>
     <div class="bbtns">
