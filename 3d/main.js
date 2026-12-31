@@ -1285,6 +1285,73 @@ async function confirmArrivalInteract() {
       if (storyState) renderTasks();
     });
 }
+
+async function openCultivationPanel() {
+  if (!token || !characterId) {
+    openChoiceDialogue('修炼与境界', '<p>修炼、突破和境界进度必须绑定已登录角色，由服务端结算。请先登录并创建角色。</p>',
+      [{choice_id:'close',text:'明白'}], async () => closeDialogue());
+    return;
+  }
+  const loaded = await api('/character?id=' + encodeURIComponent(characterId));
+  const c = loaded.j?.character;
+  if (!c) { showToast(loaded.j?.error || '角色修为资料读取失败'); return; }
+  const ri = c.realmInfo || {};
+  const lifespanText = Number.isFinite(c.age) && Number.isFinite(c.lifespan)
+    ? ' · 年龄 ' + c.age + '/' + c.lifespan : '';
+  const status = '<p><b>' + escapeHtml(ri.realm || '境界未明') + '</b> · 修为 ' +
+    escapeHtml(String(c.cultivation ?? 0)) + lifespanText + '</p>' +
+    '<p>修炼进度与突破条件以服务端角色数据为准；离线不会自动增加修为。</p>';
+  const choices = [
+    {choice_id:'cultivate_4',text:'静心修炼 · 4刻（1小时）'},
+    {choice_id:'cultivate_24',text:'闭目调息 · 24刻（6小时）'},
+    {choice_id:'cultivate_96',text:'闭关修炼 · 96刻（1日）'}
+  ];
+  if (c.unlockedRealm === 1) choices.push({choice_id:'breakthrough',text:'尝试突破聚元（存在失败风险）'});
+  if (c.unlockedRealm >= 2 && c.nextTribulation) choices.push({choice_id:'tribulation_preview',text:'查看下一境天劫风险'});
+  choices.push({choice_id:'close',text:'暂不修炼'});
+  openChoiceDialogue('修炼与境界', status, choices, async (choiceId) => {
+    if (choiceId === 'close') { closeDialogue(); return; }
+    if (choiceId.startsWith('cultivate_')) {
+      const ticks = Number(choiceId.split('_')[1]);
+      const result = await api('/action', {characterId, action:'cultivate', ticks});
+      closeDialogue();
+      if (!result.j?.ok) { showToast(result.j?.error || '修炼未能结算'); return; }
+      const ch = result.j.character || {};
+      showResult('修炼结束', '本次修为 +' + (result.j.gained ?? 0) +
+        '。当前境界：' + (ch.realmInfo?.realm || '未入境') +
+        '；当前修为：' + (ch.cultivation ?? '未知') + '。世界时间已由服务端推进。');
+      return;
+    }
+    if (choiceId === 'breakthrough') {
+      closeDialogue();
+      openChoiceDialogue('突破聚元 · 确认', '<p>突破由服务端独立掷定成功率。失败会损失修为并进入重伤调息；消耗灵石可提高成功率，最多3颗。是否现在尝试？</p>',
+        [{choice_id:'confirm',text:'确认尝试突破'},{choice_id:'cancel',text:'再准备一下'}], async (confirmChoice) => {
+          closeDialogue();
+          if (confirmChoice !== 'confirm') return;
+          const result = await api('/breakthrough', {characterId, spiritStones:0});
+          if (!result.j?.ok) { showToast(result.j?.error || '突破未能结算'); return; }
+          const ch = result.j.character || {};
+          showResult(result.j.success ? '突破成功' : '突破失败',
+            (result.j.success ? '成功踏入聚元境。' : '突破失败，修为回落并进入重伤调息。') +
+            '服务端判定：成功率 ' + result.j.rate + '%，独立掷值 ' + result.j.roll +
+            '；当前境界 ' + (ch.realmInfo?.realm || '未知') + '，修为 ' + (ch.cultivation ?? '未知') + '。');
+        });
+      return;
+    }
+    if (choiceId === 'tribulation_preview') {
+      const preview = await api('/tribulation', {characterId, op:'preview'});
+      closeDialogue();
+      const risk = preview.j?.risk;
+      if (!preview.j?.ok || !risk) { showToast(preview.j?.error || '天劫风险读取失败'); return; }
+      showResult('天劫风险预览', '目标境界：' + risk.targetRealm +
+        '；共 ' + risk.total + ' 道；修为门槛 ' + risk.needCultivation +
+        '；失败陨落概率 ' + risk.fallRate + '%。' + (risk.failure || '') +
+        ' 此处仅预览，尚未引动天劫。');
+    }
+  });
+}
+document.getElementById('cultivateBtn').addEventListener('click', openCultivationPanel);
+
 function showResult(title, text) {
   resetWorldInput(); dialogueOpen = true;
   document.getElementById('dlgTitle').textContent = title;
