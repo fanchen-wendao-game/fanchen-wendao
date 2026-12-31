@@ -1824,6 +1824,7 @@ function hpBar(hp, max) {
   const pct = Math.max(0, Math.min(100, hp / max * 100));
   return `<div class="hpbar"><i style="width:${pct}%"></i></div>`;
 }
+let battleActionPending = false;
 function showBattle(b) {
   if (!b) return;
   battleState = b;
@@ -1840,11 +1841,15 @@ function showBattle(b) {
       <button data-act="defend">防御</button><button data-act="pill">服丹(${b.pill.used}/${b.pill.maxPerBattle})</button>
       <button data-act="artifact">照水月华</button><button data-act="retreat">撤退</button>
     </div>`;
-  battleEl.querySelectorAll('button').forEach(btn =>
-    btn.addEventListener('click', () => battleAct(btn.dataset.act)));
+  battleEl.querySelectorAll('button').forEach(btn => {
+    btn.disabled = battleActionPending;
+    btn.addEventListener('click', () => battleAct(btn.dataset.act));
+  });
 }
 async function battleAct(action) {
-  if (!battleState) return;
+  if (!battleState || battleActionPending) return;
+  battleActionPending = true;
+  battleEl.querySelectorAll('button').forEach(btn => { btn.disabled = true; });
   const beforePlayerHp = Number(battleState.player?.hp);
   const beforeMonsterHp = Number(battleState.monster?.hp);
   const battleId = battleState.battle_id;
@@ -1854,7 +1859,8 @@ async function battleAct(action) {
   // 仅在请求发出时触发动作；最终受击/死亡必须以服务端结算为准。
   if (['attack', 'skill', 'artifact'].includes(action)) setCharacterAssetState(playerMesh, 'attack');
   const r = await api('/battle3d', body);
-  if (!r.j.ok) { showToast(r.j.error || '行动失败'); return; }
+  battleActionPending = false;
+  if (!r.j.ok) { showToast(r.j.error || '行动失败'); battleEl.querySelectorAll('button').forEach(btn => { btn.disabled = false; }); return; }
   if (r.j.ecology) applyEcology(r.j.ecology);
   if (r.j.story) { storyState = r.j.story; renderTasks(); }
   const settledBattle = r.j.battle3d;
