@@ -509,6 +509,74 @@ for(const b of SCENE.buildings){
     jar.scale.y=0.92;jar.position.set(-side*(b.w/2-0.8-i*0.55),0.72,b.d/2+0.6);jar.castShadow=true;g.add(jar);
     const mouth=new THREE.Mesh(new THREE.CylinderGeometry(0.15,0.18,0.14,10),mat(0x6e5844,0.8));
     mouth.position.set(jar.position.x,1.02-i*0.04,b.d/2+0.6);g.add(mouth);}
+  // 院落生活设施：按住户身份配置不同生产/生活物件，打破九栋房屋共用同一套柴堆陶罐的重复感。
+  const yardWood=texMat(TEX.wood,0x92704e),yardCloth=texMat(TEX.plaster,0xd8c9a9);
+  const yardStone=texMat(TEX.stone,0x9e9b8d),yardGreen=mat(0x718b4c,0.95);
+  const front=b.d/2+2.25;
+  if(b.id==='house_ahe'){
+    // 采药女家：竹编晒药席、药草簸箕与小竹篮。
+    const matFrame=box(2.25,0.10,1.45,yardWood,-b.w/2-1.25,0.55,front);
+    matFrame.rotation.y=-0.12;g.add(matFrame);
+    for(let k=0;k<7;k++){
+      const herb=box(0.12,0.055,1.16,mat([0x77904d,0x8e9a58,0x9a8050][k%3]),-b.w/2-2.05+k*0.24,0.64,front);
+      herb.rotation.y=(k%2?0.05:-0.05);g.add(herb);
+    }
+    for(let k=0;k<2;k++){
+      const basket=new THREE.Mesh(new THREE.CylinderGeometry(0.22,0.16,0.36,10),mat(0xa9895a));
+      basket.position.set(-b.w/2-0.45+k*0.52,0.48,front+0.45);g.add(basket);
+    }
+  } else if(b.id==='house_luchi'){
+    // 少年住户：木桩练习架与落地木刀，形成生活/成长线索。
+    const post=box(0.18,2.0,0.18,yardWood,b.w/2+1.25,1.05,front);
+    g.add(post);
+    g.add(box(1.25,0.14,0.14,yardWood,b.w/2+1.25,1.72,front));
+    for(const side of [-1,1]){
+      const brace=box(0.10,0.75,0.10,yardWood,b.w/2+1.25+side*0.42,1.28,front);
+      brace.rotation.z=side*0.28;g.add(brace);
+    }
+    const practiceBlade=box(0.10,0.88,0.045,mat(0x8d795d),b.w/2+2.15,0.62,front+0.22);
+    practiceBlade.rotation.z=-0.08;g.add(practiceBlade);
+    g.add(box(0.22,0.08,0.12,yardWood,b.w/2+2.15,0.22,front+0.22));
+  } else if(b.id==='house_1'||b.id==='house_3'){
+    // 普通住户：晾衣竹竿与布衣，两个家庭使用不同配色和高度。
+    const lineX=b.id==='house_1'?b.w/2+1.25:-b.w/2-1.25;
+    for(const z of [front-0.65,front+0.65]){
+      g.add(box(0.13,2.15,0.13,yardWood,lineX,1.12,z));
+      g.add(box(0.13,2.15,0.13,yardWood,lineX+1.8,1.12,z));
+      g.add(box(2.05,0.08,0.08,yardWood,lineX+0.9,2.12,z));
+      for(let k=0;k<3;k++){
+        const cloth=new THREE.Mesh(new THREE.PlaneGeometry(0.48,0.68),yardCloth.clone());
+        cloth.material.color.setHex((k+(b.id==='house_3'?1:0))%2?0xb9c8c2:0xc9a58b);
+        cloth.position.set(lineX+0.28+k*0.65,1.68,z);cloth.rotation.y=Math.PI/2;g.add(cloth);
+      }
+    }
+  } else if(b.id==='house_2'){
+    // 木匠/柴户：劈柴墩、木料与手斧。
+    const stump=new THREE.Mesh(new THREE.CylinderGeometry(0.38,0.43,0.62,12),yardWood);
+    stump.position.set(b.w/2+1.15,0.42,front);g.add(stump);
+    for(let k=0;k<4;k++){
+      const log=new THREE.Mesh(new THREE.CylinderGeometry(0.09,0.10,1.25,8),yardWood);
+      log.rotation.z=Math.PI/2;log.position.set(b.w/2+1.8,0.22+k*0.18,front+0.55+k*0.12);g.add(log);
+    }
+    const axeHandle=new THREE.Mesh(new THREE.CylinderGeometry(0.025,0.03,0.72,8),yardWood);
+    axeHandle.position.set(b.w/2+1.12,0.82,front+0.12);axeHandle.rotation.z=0.32;g.add(axeHandle);
+    const axeHead=box(0.28,0.18,0.08,mat(0x777d80),b.w/2+1.25,1.12,front+0.12);g.add(axeHead);
+  } else if(b.id==='house_4'||b.id==='house_5'){
+    // 村民农户：谷筐、菜篓与石磨/水缸，形成农耕生活的视觉差异。
+    const sideX=b.id==='house_4'?-1:1;
+    for(let k=0;k<3;k++){
+      const basket=new THREE.Mesh(new THREE.CylinderGeometry(0.28,0.20,0.48,12),mat(0xa9895a));
+      basket.position.set(sideX*(b.w/2+0.8+k*0.48),0.48,front+0.2);g.add(basket);
+      for(let n=0;n<4;n++){
+        const produce=sph(0.09,yardGreen,sideX*(b.w/2+0.8+k*0.48)+(n-1.5)*0.09,0.78,front+0.2);
+        produce.scale.set(1,0.7,0.8);g.add(produce);
+      }
+    }
+    const vat=new THREE.Mesh(new THREE.CylinderGeometry(0.42,0.34,0.68,14),mat(0x7b8d91,0.55));
+    vat.position.set(-sideX*(b.w/2+1.15),0.52,front+0.25);g.add(vat);
+    const water=new THREE.Mesh(new THREE.CircleGeometry(0.34,16),mat(0x668f9a,0.3));
+    water.rotation.x=-Math.PI/2;water.position.set(vat.position.x,0.88,vat.position.z);g.add(water);
+  }
   const sign=makeLabel(b.name); sign.position.y=b.h+1.6; g.add(sign); debugLabels.push(sign);
   g.position.set(b.x,y,b.z); g.rotation.y=b.rot||0; scene.add(g);
   blobShadow(b.x,b.z,b.w*0.72,b.d*0.78,y+0.05);
