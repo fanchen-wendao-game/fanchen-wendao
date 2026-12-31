@@ -1742,7 +1742,20 @@ function applyEcology(eco) {
   ecologyState = eco;
   for (const m of eco.monsters || []) {
     const e = monsterMeshes.get(m.monster_id); if (!e) continue;
+    const previousState = e.data?.current_state;
     e.speed = Math.hypot(m.x - e.data.x, m.z - e.data.z);
+    if (m.current_state !== previousState) {
+      if (m.current_state === 'hurt') {
+        e.animOverride = 'hurt';
+        e.animOverrideUntil = performance.now() + 620;
+      } else if (m.current_state === 'dead' || m.current_state === 'gone') {
+        e.animOverride = m.current_state;
+        e.animOverrideUntil = Infinity;
+      } else {
+        e.animOverride = null;
+        e.animOverrideUntil = 0;
+      }
+    }
     e.data = m; e.tx = m.x; e.tz = m.z;
   }
   if (eco.battle3d) showBattle(eco.battle3d);
@@ -1886,7 +1899,11 @@ function updateMonsters(dt, t) {
     if (distP < 9 && e.data.current_state !== 'dead' && (!nearestMonster || distP < nearestMonster.data.dist))
       nearestMonster = e;
     e.mesh.group.visible = distP < 48 && e.data.current_state !== 'gone'; // 远距妖兽不渲染，保draw基线
-    if (e.mesh.group.visible) animateMonster(e.mesh, e.data.current_state, d > 0.1 ? 2.5 : 0, dt, t);
+    if (e.animOverride && performance.now() > e.animOverrideUntil && e.animOverride !== 'dead' && e.animOverride !== 'gone') {
+      e.animOverride = null; e.animOverrideUntil = 0;
+    }
+    const visualState = e.animOverride || e.data.current_state;
+    if (e.mesh.group.visible) animateMonster(e.mesh, visualState, d > 0.1 ? 2.5 : 0, dt, t);
   }
 }
 
