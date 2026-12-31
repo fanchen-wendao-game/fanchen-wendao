@@ -783,6 +783,9 @@ function mergeStatic(group){
     group.add(merged);
   }
 }
+function escapeHtml(value){
+  return String(value??'').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
+}
 function makeNpcQuestMarker(){
   const c=document.createElement('canvas');c.width=256;c.height=72;
   const ctx=c.getContext('2d');
@@ -908,7 +911,7 @@ function tryInteract(){
   const d=t.kind==='npc'?DIALOGUES[t.id]:t.dialogue;
   resetWorldInput(); dialogueOpen=true; talkingId=t.kind==='npc'?t.id:null;
   document.getElementById('dlgTitle').textContent=d.title;
-  document.getElementById('dlgBody').innerHTML=d.lines.map(l=>`<p>「${l}」</p>`).join('')+`<p class="note">${d.note}</p>`;
+  document.getElementById('dlgBody').innerHTML=d.lines.map(l=>`<p>「${escapeHtml(l)}」</p>`).join('')+`<p class="note">${escapeHtml(d.note)}</p>`;
   dlgEl.classList.add('show'); promptEl.classList.remove('show');
 }
 function resetWorldInput(){
@@ -1002,12 +1005,12 @@ function renderTasks() {
     const description = done ? '已完成' :
       (t.objective?.text || t.summary || '目标资料暂缺') +
       (dist === null ? '' : ` · 约${dist.toFixed(0)}米`);
-    return `<div class="task ${done?'done':''}" data-task="${t.task_id}">
-      <span class="cat">${CAT[t.category]||t.category||'探索'} · ${stateLabel}</span><b>${t.title||'未命名任务'}</b>${done?' ✓':''}
-      <div class="obj">${description}</div></div>`;
+    return `<div class="task ${done?'done':''}" data-task="${escapeHtml(t.task_id)}">
+      <span class="cat">${escapeHtml(CAT[t.category]||t.category||'探索')} · ${escapeHtml(stateLabel)}</span><b>${escapeHtml(t.title||'未命名任务')}</b>${done?' ✓':''}
+      <div class="obj">${escapeHtml(description)}</div></div>`;
   }).join('');
   taskListEl.innerHTML = (current
-    ? `<div class="task-current"><div class="task-current-kicker">当前指引 · ${CAT[current.category]||'探索'}</div><b>${current.title||'当前任务'}</b><div class="task-current-desc">${current.objective.text||'前往目标地点'}</div><div class="task-current-distance">距离目标约 ${Math.hypot(player.x-current.objective.target.x,player.z-current.objective.target.z).toFixed(0)} 米</div><button class="task task-go" data-task="${current.task_id}" type="button">前往任务地点 ›</button></div>`
+    ? `<div class="task-current"><div class="task-current-kicker">当前指引 · ${escapeHtml(CAT[current.category]||'探索')}</div><b>${escapeHtml(current.title||'当前任务')}</b><div class="task-current-desc">${escapeHtml(current.objective.text||'前往目标地点')}</div><div class="task-current-distance">距离目标约 ${Math.hypot(player.x-current.objective.target.x,player.z-current.objective.target.z).toFixed(0)} 米</div><button class="task task-go" data-task="${current.task_id}" type="button">前往任务地点 ›</button></div>`
     : '<div class="task-current"><b>当前没有可前往的任务</b><div class="task-current-desc">可继续探索附近人物与场景，等待新的任务指引。</div></div>') +
     '<div class="task-list-label">任务记录</div>' + (taskRows || '暂无任务');
   taskListEl.querySelectorAll('.task[data-task]').forEach(el =>
@@ -1040,7 +1043,7 @@ document.getElementById('taskToggle').parentElement.addEventListener('click', ()
 });
 function showTravelBar(text) {
   travelBarEl.style.display = 'block';
-  travelBarEl.innerHTML = `${text} <button id="travelCancel">取消赶路</button>`;
+  travelBarEl.innerHTML = `${escapeHtml(text)} <button id="travelCancel">取消赶路</button>`;
   document.getElementById('travelCancel').addEventListener('click', async () => {
     travel.cancel(); travelBarEl.style.display = 'none'; showToast('已取消赶路，恢复手动控制');
     if (token && characterId) await api('/story/travel', { characterId, op:'cancel' });
@@ -1138,7 +1141,7 @@ function openChoiceDialogue(title, bodyHtml, choices, onChoice) {
   resetWorldInput(); dialogueOpen = true;
   document.getElementById('dlgTitle').textContent = title;
   document.getElementById('dlgBody').innerHTML = bodyHtml +
-    choices.map(c => `<button class="choicebtn" data-choice="${c.choice_id}">${c.text}</button>`).join('');
+    choices.map(c => `<button class="choicebtn" data-choice="${escapeHtml(c.choice_id)}">${escapeHtml(c.text)}</button>`).join('');
   dlgEl.classList.add('show'); promptEl.classList.remove('show');
   // 同一弹窗只允许提交一次，防止连续点击造成重复结算/重复请求。
   let choosing = false;
@@ -1160,7 +1163,7 @@ function openChoiceDialogue(title, bodyHtml, choices, onChoice) {
 function showRoadEvent(ev) {
   showToast('途中：' + ev.title);
   const resumeTaskId = travel.task?.task_id || null;
-  openChoiceDialogue(ev.title, `<p>${ev.scene}</p>`, ev.choices, async (choiceId) => {
+  openChoiceDialogue(ev.title, `<p>${escapeHtml(ev.scene)}</p>`, ev.choices, async (choiceId) => {
     const r = await api('/story/event', { characterId, op:'resolve', choice_id: choiceId,
       requestId: 'road_' + travelId + '_' + checkpointIndex });
     if (!r.j?.ok) {
@@ -1257,7 +1260,7 @@ async function confirmArrivalInteract() {
   const task = storyState?.tasks?.find(t => t.task_id === taskId) || null;
   const taskTitle = task?.title || '任务交互';
   const taskSummary = task?.summary || '你已抵达目标地点。当前为游客演示，登录并创建角色后可体验完整任务结算。';
-  openChoiceDialogue(taskTitle, `<p>${taskSummary}</p>`,
+  openChoiceDialogue(taskTitle, `<p>${escapeHtml(taskSummary)}</p>`,
     [{ choice_id:'confirm', text: task ? '把事情说清' : '继续体验' }, { choice_id:'later', text:'稍后再处理' }],
     async (choiceId) => {
       closeDialogue();
@@ -1279,7 +1282,7 @@ async function confirmArrivalInteract() {
 function showResult(title, text) {
   resetWorldInput(); dialogueOpen = true;
   document.getElementById('dlgTitle').textContent = title;
-  document.getElementById('dlgBody').innerHTML = `<p>${text}</p>`;
+  document.getElementById('dlgBody').innerHTML = `<p>${escapeHtml(text)}</p>`;
   dlgEl.classList.add('show');
 }
 
