@@ -312,6 +312,22 @@ for(const b of SCENE.buildings){
   for(const s of [-1,1]){const end=box(0.34,0.42,0.5,mat(0x3e4c56),s*(b.w/2+0.72),roofY+roofH+0.16,0);
     end.rotation.z=-s*0.35;g.add(end);}
   for(const sz of [-1,1]){const eave=box(b.w+1.2,0.16,0.22,mat(0x5d6e78),0,roofY+0.02,sz*(b.d/2+0.82));g.add(eave);} // 檐口瓦当条
+  // 四角上翘翼角：用弧形分段木构梁表达中式屋檐轮廓，避免普通盒状屋顶。
+  for(const sx of [-1,1])for(const sz of [-1,1]){
+    const curve=new THREE.QuadraticBezierCurve3(
+      new THREE.Vector3(sx*(b.w/2+0.25),roofY+0.02,sz*(b.d/2+0.35)),
+      new THREE.Vector3(sx*(b.w/2+0.78),roofY+0.12,sz*(b.d/2+0.72)),
+      new THREE.Vector3(sx*(b.w/2+1.08),roofY+0.72,sz*(b.d/2+1.05)));
+    const wing=new THREE.Mesh(new THREE.TubeGeometry(curve,9,0.105,7,false),woodD);
+    wing.castShadow=true;g.add(wing);
+    const tip=new THREE.Mesh(new THREE.SphereGeometry(0.13,9,7),mat(0x46545e));
+    tip.position.copy(curve.getPoint(1));g.add(tip);
+  }
+  // 檐口下连续椽头，木色与瓦面形成真实明暗节奏。
+  for(const side of [-1,1])for(let x=-b.w/2+0.55;x<=b.w/2-0.3;x+=0.85){
+    const rafter=box(0.12,0.12,0.72,rafterM,x,roofY-0.06,side*(b.d/2+0.55));
+    rafter.rotation.x=side*0.08;g.add(rafter);
+  }
   // 烟囱
   g.add(box(0.55,1.1,0.55,stoneM,b.w/4,roofY+roofH*0.72,-b.d/6));
   // 门（双扇木板纹理+门环+石台阶+门楣牌匾，入口南侧与interactables一致）
