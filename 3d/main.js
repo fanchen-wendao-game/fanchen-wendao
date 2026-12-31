@@ -292,19 +292,36 @@ let waterMesh;
 // ---- 建筑：双坡青瓦顶（瓦片纹理+屋脊+檐口）/暖白墙/木构/门窗格栅/生活痕迹 ----
 // 双坡屋顶几何：两坡面+两山墙三角，带出檐；UV按坡面展开供瓦纹理
 function gableRoof(w,d,h,over=0.85){
-  const hw=w/2+over,hd=d/2+over;
-  const v=[[-hw,0,-hd],[hw,0,-hd],[hw,0,hd],[-hw,0,hd],[-hw,h,0],[hw,h,0]];
-  const quads=[[3,2,5,4],[1,0,4,5]]; // 南坡/北坡
-  const tris=[[0,3,4],[2,1,5]];       // 西/东山墙
-  const pos=[],uv=[];
-  for(const q of quads){const[a,b,c,e]=q;
-    pos.push(...v[a],...v[b],...v[c],...v[a],...v[c],...v[e]);
-    uv.push(0,0,1,0,1,1,0,0,1,1,0,1);}
-  for(const t of tris){for(const i of t){pos.push(...v[i]);uv.push(0.5,0.5);}}
+  // 加密屋面网格并抬升檐角：保留山墙结构，同时让屋脊到檐口有连续曲面过渡。
+  const hw=w/2+over,hd=d/2+over,segmentsX=16,segmentsZ=18;
+  const positions=[],uvs=[],indices=[];
+  for(const side of [-1,1]){
+    const base=positions.length/3;
+    for(let iz=0;iz<=segmentsZ;iz++){
+      const t=iz/segmentsZ;
+      for(let ix=0;ix<=segmentsX;ix++){
+        const u=ix/segmentsX,x=-hw+2*hw*u;
+        const ridge=h*(1-Math.pow(t,0.92));
+        const eaveLift=h*0.12*Math.pow(t,5)*(0.65+0.35*Math.pow(Math.abs(x)/hw,2));
+        const gentleBow=h*0.025*Math.sin(Math.PI*t)*(1-Math.pow(Math.abs(x)/hw,2));
+        positions.push(x,ridge+eaveLift+gentleBow,side*hd*t);
+        uvs.push(u,t);
+      }
+    }
+    for(let iz=0;iz<segmentsZ;iz++)for(let ix=0;ix<segmentsX;ix++){
+      const a=base+iz*(segmentsX+1)+ix,b=a+1,c=a+segmentsX+1,d=c+1;
+      if(side===1)indices.push(a,c,b,b,c,d);else indices.push(a,b,c,b,d,c);
+    }
+  }
+  // 两端山墙封边，屋脊线与两坡连续相接。
+  const addTri=(a,b,c)=>{const n=positions.length/3;positions.push(...a,...b,...c);uvs.push(0,0,1,0,0.5,1);indices.push(n,n+1,n+2);};
+  for(const side of [-1,1]){
+    addTri([-hw,0,side*hd],[hw,0,side*hd],[0,h,0]);
+  }
   const g=new THREE.BufferGeometry();
-  g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));
-  g.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));
-  g.computeVertexNormals();return g;
+  g.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));
+  g.setAttribute('uv',new THREE.Float32BufferAttribute(uvs,2));
+  g.setIndex(indices);g.computeVertexNormals();return g;
 }
 const _eaveShadeM=new THREE.MeshBasicMaterial({color:0x3a3628,transparent:true,opacity:0.20,depthWrite:false});
 const _windowM=new THREE.MeshStandardMaterial({color:0xf6e8c8,roughness:0.55,emissive:0xffca7a,emissiveIntensity:0.14});
@@ -331,7 +348,8 @@ for(const b of SCENE.buildings){
   const eaveShade=box(b.w+0.5,0.34,b.d+0.5,_eaveShadeM,0,b.h*0.62+0.18,0);
   eaveShade.castShadow=false;g.add(eaveShade);
   const roofH=b.h*0.44,roofY=b.h*0.62+0.5;
-  const roof=new THREE.Mesh(gableRoof(b.w,b.d,roofH),texMat(TEX.tiles,b.roof===0x6b5548?0xb99f8a:0xaebbc2,0.94));
+  const roofM=texMat(TEX.tiles,b.roof===0x6b5548?0xb99f8a:0xaebbc2,0.94);roofM.side=THREE.DoubleSide;
+  const roof=new THREE.Mesh(gableRoof(b.w,b.d,roofH),roofM);
   roof.position.y=roofY;roof.castShadow=roof.receiveShadow=true;g.add(roof);
   // 屋面细节：分层瓦垄、檐口木椽与角部挑檐，避免整片纯色屋顶的低模观感。
   const tileRibM=mat(0x53636b,0.88),rafterM=texMat(TEX.wood,0x8b7155);
