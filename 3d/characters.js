@@ -42,6 +42,23 @@ function buildHead(sp){
     head.add(sph(0.009,smooth(0xffffff,0.2),s*0.072+0.01,0.052,sp.headR*0.94)); // 高光
     const brow=box(0.075,0.016,0.02,hairM,s*0.074,0.105,sp.headR*0.90); brow.rotation.z=-s*0.12; head.add(brow);
     if(sp.blush) head.add(sph(0.038,smooth(0xe89a8a,0.9),s*0.115,-0.055,sp.headR*0.80,1,0.6,0.4));
+    if(sp.hairStyle==='oldbun'){
+      // 老年面部识别：眼下细纹、眼尾纹与额纹，避免仅靠白发和胡须表达年龄。
+      const wrinkle=smooth(0xb88f70,0.96);
+      const under=box(0.052,0.008,0.009,wrinkle,s*0.073,-0.012,sp.headR*0.91);
+      under.rotation.z=s*0.08;head.add(under);
+      for(let k=0;k<2;k++){
+        const crease=box(0.036,0.007,0.008,wrinkle,s*(0.135+k*0.012),0.005-k*0.022,sp.headR*0.82);
+        crease.rotation.z=s*(0.25+k*0.12);head.add(crease);
+      }
+    }
+  }
+  if(sp.hairStyle==='oldbun'){
+    const wrinkle=smooth(0xb88f70,0.96);
+    for(let k=0;k<2;k++){
+      const line=box(0.105-k*0.018,0.007,0.008,wrinkle,0,0.145-k*0.026,sp.headR*0.83);
+      head.add(line);
+    }
   }
   const mouth=box(0.055,0.014,0.015,smooth(0xa85a4a,0.6),0,-0.105,sp.headR*0.92); head.add(mouth);
   // 发型
