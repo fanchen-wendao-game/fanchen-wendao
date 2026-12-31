@@ -1457,13 +1457,13 @@ async function initFromServer(){
   if(!token){statusEl.textContent='游客演示（未登录）：位置不存档。';return;}
   try{const r=await fetch(API_CFG.apiUrl('/characters'),{headers:{...(API_CFG.publishableKey?{apikey:API_CFG.publishableKey}:{}),Authorization:'Bearer '+token}});
     const j=await r.json();
-    if(!j?.ok||!Array.isArray(j.characters)){statusEl.textContent='角色列表读取失败：已停止加载角色存档。';return;}
+    if(!j?.ok||!Array.isArray(j.characters)){statusEl.textContent='角色列表读取失败：已停止加载角色存档。';showToast('角色列表读取失败，在线存档未加载');return;}
     const wanted=localStorage.getItem('fc_char');
     const chars=j.characters;
     const c=wanted?chars.find(v=>String(v.id)===String(wanted)):chars.length===1?chars[0]:null;
-    if(wanted&&!c){statusEl.textContent='上次选择的角色不属于当前账号或已不可用，请重新选择角色。';return;}
-    if(!c){statusEl.textContent=chars.length?'当前账号有多个角色，请先选择角色。':'当前账号尚无角色，请先创建角色。';return;}
-    if(c.id===undefined||c.id===null||String(c.id)===''){statusEl.textContent='角色资料缺少有效ID，已停止加载存档。';return;}
+    if(wanted&&!c){statusEl.textContent='上次选择的角色不属于当前账号或已不可用，请重新选择角色。';showToast('角色选择无效，请重新选择角色');return;}
+    if(!c){statusEl.textContent=chars.length?'当前账号有多个角色，请先选择角色。':'当前账号尚无角色，请先创建角色。';showToast(chars.length?'当前账号有多个角色，请先选择角色':'当前账号尚无角色，请先创建角色');return;}
+    if(c.id===undefined||c.id===null||String(c.id)===''){statusEl.textContent='角色资料缺少有效ID，已停止加载存档。';showToast('角色资料异常，在线存档未加载');return;}
     characterId=c.id;
     const pos=c.pos;
     if(pos&&pos.place_id===SCENE.place_id&&Number.isFinite(pos.x)&&Number.isFinite(pos.z)){
@@ -1474,7 +1474,7 @@ async function initFromServer(){
     statusEl.textContent=`已登录：${c.name||'角色'} · ${c.location||'未知地点'}`;
   }catch{
     characterId=null;
-    statusEl.textContent='账号服务连接失败：已停止加载存档与在线结算，请检查网络后重新进入。';
+    statusEl.textContent='账号服务连接失败：已停止加载存档与在线结算，请检查网络后重新进入。';showToast('账号服务连接失败，在线存档与结算已停止');
   }
 }
 async function savePos(){ if(!token||!characterId)return;
