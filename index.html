@@ -487,6 +487,23 @@ img.choice-hero::after{content:none}
   .char-card{order:1}.layout section{order:2}.log-card{order:3}
 }
 
+/* A批 地图主界面：左角色/中央地图/右附近+任务栏/底部入口；手机单列抽屉式堆叠 */
+.ow-layout{grid-template-columns:280px minmax(0,1fr) 300px}
+.map-card{margin-bottom:12px}
+.world-map{width:100%;height:auto;min-height:260px;background:radial-gradient(ellipse at 50% 40%,rgba(64,110,90,.35),rgba(14,22,38,.95) 75%);border:1px solid rgba(212,169,78,.35);border-radius:12px}
+.map-edge{stroke:rgba(212,169,78,.55);stroke-width:.45}
+.map-edge.skeleton{stroke:rgba(150,160,180,.4);stroke-dasharray:1.6 1.2}
+.map-node{cursor:pointer}
+.map-node circle{fill:#2c4a3e;stroke:#d4a94e;stroke-width:.5}
+.map-node.skeleton circle{fill:#26303f;stroke:#8a94a6;stroke-dasharray:1 1}
+.map-node.current circle{fill:#d4a94e;stroke:#fff2cf;stroke-width:.8}
+.map-node text{fill:#e8dfc8;font-size:3.4px;paint-order:stroke;stroke:rgba(8,12,20,.85);stroke-width:.7}
+.map-node .map-you{fill:#ffe9a8;font-size:3px}
+.nearby-card,.taskbar-card{margin-bottom:12px}
+.nearby-row{display:flex;flex-direction:column;align-items:flex-start;gap:2px;width:100%;text-align:left;background:rgba(255,255,255,.04);border:1px solid rgba(212,169,78,.25);border-radius:10px;padding:8px 10px;margin:4px 0;color:inherit;cursor:pointer;min-height:40px}
+@media(max-width:1100px){.ow-layout{grid-template-columns:250px minmax(0,1fr)}.ow-right{grid-column:1/-1;display:grid;grid-template-columns:1fr 1fr;gap:12px}}
+@media(max-width:820px){.ow-layout{display:flex;flex-direction:column}.ow-right{display:flex;flex-direction:column;width:100%}.world-map{min-height:220px}}
+
 </style>
 </head>
 <body>
@@ -509,6 +526,75 @@ img.choice-hero::after{content:none}
 <noscript><p style="text-align:center;padding:20px">《凡尘问道》需要启用 JavaScript 才能入南境。</p></noscript>
 <script>
 window.FANCHEN_SUPABASE={mode:'cloud',url:'https://wzzakeaslxglnjrcwukv.supabase.co',publishableKey:'sb_publishable_7-GKx4rOdpuNlrkTSgEeBw_Kki6VmiO',realtime:true};
+</script>
+<script>
+// 《凡尘问道》统一 API/静态资源基址配置（3D 与 DOM 客户端共用同一解析规则）
+// 优先级：显式 config.apiBase > URL ?api= > localStorage fc_api_base > supabase cloud 配置 > 同源根路径('')
+// 支持环境：
+//  本地同源        apiBase=''                      -> /story
+//  Pages 子路径同源 apiBase='./' 或 '/fanchen-wendao' -> 相对页面目录 / 子路径前缀
+//  正式 Supabase   apiBase='https://<ref>.supabase.co/functions/v1/game'（或 mode:'cloud'+url 自动拼）
+// 静态资源与 API 分离：staticBase 独立配置，默认相对页面目录 './'，不随 API 基址变化。
+function normalizeBase(base) {
+  if (base === null || base === undefined) return '';
+  let b = String(base).trim();
+  if (!b) return '';
+  if (b === '.' || b === './') return './';
+  b = b.replace(/\/+$/, ''); // 去尾斜杠，join 时统一补
+  return b;
+}
+function joinBase(base, path) {
+  const b = normalizeBase(base);
+  let p = String(path || '');
+  if (/^https?:\/\//i.test(p)) return p; // 已是绝对地址不重复拼
+  if (!p.startsWith('/')) p = '/' + p;
+  if (!b) return p;                       // 同源根
+  if (b === './') return '.' + p;         // 相对页面目录（Pages 子路径）
+  return b + p;                           // 子路径前缀或绝对基址
+}
+function resolveApiConfig({ config = {}, search = '', stored = '' } = {}) {
+  const q = new URLSearchParams(search || '');
+  let apiBase = null, source = 'same-origin';
+  if (config.apiBase !== undefined && config.apiBase !== null && config.apiBase !== '') {
+    apiBase = config.apiBase; source = 'config';
+  } else if (q.get('api')) { apiBase = q.get('api'); source = 'query'; }
+  else if (stored) { apiBase = stored; source = 'storage'; }
+  else if (config.mode === 'cloud' && config.url) {
+    apiBase = String(config.url).replace(/\/+$/, '') + '/functions/v1/game'; source = 'supabase-cloud';
+  } else apiBase = '';
+  const staticBase = config.staticBase !== undefined && config.staticBase !== null
+    ? config.staticBase
+    : (config.mode === 'cloud' && config.url
+      ? String(config.url).replace(/\/+$/, '') + '/storage/v1/object/public/game-client/'
+      : './');
+  const crossOrigin = /^https?:\/\//i.test(String(apiBase || ''));
+  return {
+    apiBase: normalizeBase(apiBase), staticBase: normalizeBase(staticBase) || './',
+    source, crossOrigin,
+    publishableKey: config.publishableKey || '',
+    apiUrl: (path) => joinBase(apiBase, path),
+    staticUrl: (path) => joinBase(staticBase, path),
+  };
+}
+// 浏览器入口：读 window.FANCHEN_CONFIG / FANCHEN_SUPABASE / location / localStorage（全部可选，缺失走同源）
+function browserApiConfig(win = globalThis) {
+  const cfg = { ...(win.FANCHEN_SUPABASE || {}), ...(win.FANCHEN_CONFIG || {}) };
+  let stored = '';
+  try { stored = win.localStorage?.getItem('fc_api_base') || ''; } catch { stored = ''; }
+  return resolveApiConfig({ config: cfg, search: win.location?.search || '', stored });
+}
+// 跨域/网络错误分类：给用户可读原因，不把 CORS/超时/HTTP 混成一句「失败」
+function classifyFetchError(err, status) {
+  if (status) return { kind: 'http', status, message: `服务端返回 ${status}` };
+  const name = err?.name || '', msg = String(err?.message || err || '');
+  if (name === 'AbortError') return { kind: 'timeout', message: '请求超时，请检查网络后重试' };
+  if (/failed to fetch|networkerror|load failed/i.test(msg))
+    return { kind: 'network-or-cors', message: '无法连接服务端（网络中断或跨域被拦截），请检查 API 基址配置' };
+  return { kind: 'unknown', message: msg || '请求失败' };
+}
+
+window.FC_API={normalizeBase,joinBase,resolveApiConfig,browserApiConfig,classifyFetchError};
+
 </script>
 <script>
 'use strict';
@@ -790,9 +876,13 @@ const S = { token: localStorage.getItem('fc_token') || '', username: localStorag
 const reqId = () => 'r' + Date.now() + Math.random().toString(36).slice(2, 8);
 
 // 运行模式：默认本地服务端（同源相对路径）；填 supabase-config.js 且 mode:'cloud' 时走 Edge Function。
-const CFG = window.FANCHEN_SUPABASE || {};
+const CFG = { ...(window.FANCHEN_SUPABASE || {}), ...(window.FANCHEN_CONFIG || {}) };
 const CLOUD = CFG.mode === 'cloud' && CFG.url;
-const API_BASE = CLOUD ? CFG.url.replace(/\/+$/, '') + '/functions/v1/game' : '';
+// 统一基址解析（api-config.js，与3D客户端同规则）：config.apiBase>?api=>localStorage>cloud>同源
+const API_CFG = window.FC_API ? window.FC_API.browserApiConfig(window)
+  : { apiBase: CLOUD ? CFG.url.replace(/\/+$/, '') + '/functions/v1/game' : '', staticBase: './',
+      publishableKey: CFG.publishableKey || '', apiUrl: p => (CLOUD ? CFG.url.replace(/\/+$/, '') + '/functions/v1/game' : '') + p };
+const API_BASE = API_CFG.apiBase;
 // 美术27图 visual_id 绑定（与 client/assets/manifest.json / 服务端 VISUAL_MANIFEST 对齐）
 const ASSET_FILES = {
   npc_shen_yanshu: 'npc_shen_yanshu.webp',
@@ -823,7 +913,7 @@ const ASSET_FILES = {
   route_caravan: 'route_caravan.webp',
   route_border: 'route_border.webp',
 };
-const ASSET_BASE = CLOUD ? CFG.url.replace(/\/+$/, '') + '/storage/v1/object/public/game-client/assets/' : 'assets/';
+const ASSET_BASE = (API_CFG.staticBase === './' ? 'assets/' : API_CFG.staticBase.replace(/\/+$/, '') + '/assets/'); // 静态与API分离
 function assetUrl(visualId) { return ASSET_FILES[visualId] ? ASSET_BASE + ASSET_FILES[visualId] : null; }
 window.__fcImgFail = img => { // 加载失败明示占位，不留破图/空白冒充
   const d = document.createElement('div');
@@ -846,13 +936,13 @@ async function api(method, path, body) {
   const timer = ctl ? setTimeout(() => ctl.abort(), 15000) : null;
   let r;
   const fetchOpts = { method, headers: { 'Content-Type': 'application/json',
-      ...(CLOUD && CFG.publishableKey ? { apikey: CFG.publishableKey } : {}),
+      ...(API_CFG.publishableKey ? { apikey: API_CFG.publishableKey } : {}),
       ...(S.token ? { Authorization: 'Bearer ' + S.token } : {}) },
     body: body ? JSON.stringify(body) : undefined };
   try {
-    try { r = await fetch(API_BASE + path, ctl ? { ...fetchOpts, signal: ctl.signal } : fetchOpts); }
+    try { r = await fetch(API_CFG.apiUrl(path), ctl ? { ...fetchOpts, signal: ctl.signal } : fetchOpts); }
     catch (e) { // 某些环境 AbortSignal 跨 realm 不被 fetch 接受：去掉信号重试一次（超时降级）
-      if (ctl && e?.name === 'TypeError' && /signal/i.test(e.message || '')) r = await fetch(API_BASE + path, fetchOpts);
+      if (ctl && e?.name === 'TypeError' && /signal/i.test(e.message || '')) r = await fetch(API_CFG.apiUrl(path), fetchOpts);
       else throw e;
     }
   } catch (e) {
@@ -1304,7 +1394,7 @@ async function refresh(renderAfter = true, opts = {}) {
     try { const ch = (await api('GET', '/character?id=' + S.charId)).character;
       if (seq !== refreshSeq) return S.world;
       S.char = ch;
-    } catch { if (seq === refreshSeq) { S.char = null; S.charId = ''; } }
+    } catch (e) { if (seq === refreshSeq && e.status === 401) { S.char = null; S.charId = ''; } } // 429/网络错误保留现有角色状态，不清空不崩溃
   }
   if (renderAfter && seq === refreshSeq) render();
   return S.world;
@@ -1590,19 +1680,19 @@ function openActChoice() {
 function openTravelChoice() {
   openChoice({ id: 'travel', title: '旅行 · 选目的地', visual: () => placeVisual(),
     visualAlt: () => S.char.location + '场景',
-    intro: () => `现于 ${esc(S.char.location)}。选一个目的地，再确认出发。`,
+    intro: () => `现于 ${esc(S.char?.location || '')}。选一个目的地，再确认出发。`,
     options: () => actRoutes().map(r => ({
       id: 'travel-' + r.to, glyph: '行', name: `${S.char.location} → ${r.to}`,
       meta: `${esc(r.road)} · ${r.li}里 · 耗时 ${r.ticks}tick · 途中事件${r.eventRate}%`,
       attrs: { 'data-travel': r.to },
       confirm: { title: '旅行确认', confirmText: '确认出发',
         body: `${imgHtml(PLACE_VISUAL[r.to], r.to + '场景', 'scene-img')}
-          <p>从 <b>${esc(S.char.location)}</b> 前往 <b>${esc(r.to)}</b>：${esc(r.road)}，${r.li}里，耗时 ${r.ticks} tick，途中事件概率 ${r.eventRate}%。</p>
+          <p>从 <b>${esc(S.char?.location || '')}</b> 前往 <b>${esc(r.to)}</b>：${esc(r.road)}，${r.li}里，耗时 ${r.ticks} tick，途中事件概率 ${r.eventRate}%。</p>
           <p class="muted">推进共享世界时间；途中事件若发生，抵达后明示。</p>` },
       run: async () => {
         const res = await act(() => api('POST', '/travel', { characterId: cid(), to: r.to }),
           ['行', `前往${r.to}`, '', null, 'travel']).catch(() => null);
-        if (res) openResult('抵达' + r.to, `<p>已抵达 <b>${esc(S.char.location)}</b>。</p>
+        if (res) openResult('抵达' + r.to, `<p>已抵达 <b>${esc(S.char?.location || '')}</b>。</p>
           ${res.roadEvent ? `<p>${esc(res.roadEvent.text || '')}</p>` : '<p class="muted">途中无事。</p>'}
           <p class="muted">南境第 ${S.world.day} 日 · tick ${S.world.tick}</p>`);
       } })) });
@@ -1669,7 +1759,10 @@ function openTribRespondChoice() {
       const danUsed = t.danUsed ?? 0, danMax = t.danMax ?? 3;
       return [
         { id: 'trib-gongfa', glyph: '诀', name: '运转功法', meta: '以功法硬抗本道劫雷', attrs: { 'data-trib': 'gongfa' } },
-        { id: 'trib-fabao', glyph: '镜', name: '催动法宝', meta: '法宝护主 · 渡劫失败时催动过的法宝可能损毁', attrs: { 'data-trib': 'fabao' } },
+        { id: 'trib-fabao', glyph: '镜', name: '催动法宝', meta: `法宝护主 · 耗耐久8（现 ${S.char.artifact.durability}/${S.char.artifact.maxDurability}）· 渡劫失败时催动过的法宝可能损毁`,
+          disabled: !S.char.artifact.obtained || S.char.artifact.state !== 'hovering' || S.char.artifact.durability <= 0,
+          disabledReason: !S.char.artifact.obtained ? '尚未持有法宝' : S.char.artifact.durability <= 0 ? '法宝已损毁，须修复后催动' : '法宝未悬浮，不能催动',
+          attrs: { 'data-trib': 'fabao' } },
         { id: 'trib-dan', glyph: '丹', name: '服回气丹', meta: `回气血 · 本场已服 ${danUsed}/${danMax} 次`,
           disabled: danUsed >= danMax, disabledReason: '药力相冲，本场服丹已达上限', attrs: { 'data-trib': 'dan' } },
         { id: 'trib-shoushi', glyph: '守', name: '稳守', meta: '收敛气息，稳守本道', attrs: { 'data-trib': 'shoushi' } },
@@ -2564,7 +2657,7 @@ function openProdChoice() {
             return `<div class="log">
               丹药品质：${Object.entries(deep.pillQuality || {}).map(([q, v]) => `${esc(q)} ${esc(v.note)}`).join('；')}<br>
               炼器词条：打造成功时 ${deep.affixRate ?? 40}% 独立判定（无保底），词条池 ${(deep.affixPool || []).map(a => esc(a.name)).join('、')}，计入装备属性<br>
-              稀有伴生：${rareHere ? `${esc(S.char.location)}采集有机会伴生 ${esc(rareHere.item)}×${rareHere.qty}（概率 5+采集等级，上限15%，独立判定无保底）` : '各地点有稀有伴生'}<br>
+              稀有伴生：${rareHere ? `${esc(S.char?.location || '')}采集有机会伴生 ${esc(rareHere.item)}×${rareHere.qty}（概率 5+采集等级，上限15%，独立判定无保底）` : '各地点有稀有伴生'}<br>
               ${esc(deep.research?.note || '')}</div>`; } }) },
       ]; } });
 }
@@ -2572,7 +2665,7 @@ function openGatherChoice() {
   openChoice({ id: 'prod-gather', title: '采集 · 选节点', visual: () => placeVisual(),
     visualAlt: () => S.char.location + '场景',
     intro: () => { const rareHere = S.systems.productionDeep?.rareGather?.[S.char.location];
-      return `${esc(S.char.location)}公共储量，先到先得。${rareHere ? `本地稀有伴生：${esc(rareHere.item)}×${rareHere.qty}（独立判定无保底）。` : ''}选采集点，再确认。`; },
+      return `${esc(S.char?.location || '')}公共储量，先到先得。${rareHere ? `本地稀有伴生：${esc(rareHere.item)}×${rareHere.qty}（独立判定无保底）。` : ''}选采集点，再确认。`; },
     options: () => S.world.resources.filter(n => n.place === S.char.location).map(n => ({
       id: 'gather-' + n.id, glyph: '采', name: n.name,
       meta: `产出 ${n.item} · 储量 ${n.stock}`,
@@ -2751,7 +2844,7 @@ function openArtifactChoice() {
     visualAlt: () => S.char.location + '场景',
     intro: () => { const a = S.char.artifact;
       return `${esc(def.origin)}<br>材质：${esc(def.material)} · 造型：${esc(def.form)} · ${esc(def.quality)}<br>能力：${esc(def.ability)}`
-        + (a.obtained ? `<br>${{unbound:'未认主',stored:'收纳中',hovering:'悬浮护主'}[a.state]} · ${a.level}阶 · 耐久 ${a.durability}/${a.maxDurability}`
+        + (a.obtained ? `<br>${a.durability <= 0 ? '已损毁（须修复）' : {unbound:'未认主',stored:'收纳中',hovering:'悬浮护主'}[a.state]} · ${a.level}阶 · 耐久 ${a.durability}/${a.maxDurability}`
                       : '<br>尚未持有——加入栖霞门以贡献100兑换。'); },
     extraHtml: () => { const a = S.char.artifact;
       return a.obtained ? `<div class="bar"><i style="width:${a.durability / a.maxDurability * 100}%"></i></div>` : ''; },
@@ -2770,8 +2863,9 @@ function openArtifactChoice() {
       const opts = [];
       if (a.state === 'unbound') opts.push(mk('bind', '静坐认主', '认主后可召唤悬浮护主',
         `<p>静坐认主 <b>${esc(def.name)}</b>。</p><p class="muted">${esc(def.ability)}。</p>`));
-      if (a.state === 'stored') opts.push(mk('summon', '召唤悬浮', '悬浮护主，战斗/渡劫中可催动',
-        `<p>召唤 <b>${esc(def.name)}</b> 悬浮护主。</p>`));
+      if (a.state === 'stored') opts.push(mk('summon', '召唤悬浮', a.durability <= 0 ? '已损毁，修复后召唤' : '悬浮护主，战斗/渡劫中可催动',
+        `<p>召唤 <b>${esc(def.name)}</b> 悬浮护主。</p>`,
+        { disabled: a.durability <= 0, disabledReason: '法宝已损毁，须修复后召唤' }));
       if (a.state === 'hovering') opts.push(mk('store', '收纳法宝', '收回法宝，不再悬浮',
         `<p>收纳 <b>${esc(def.name)}</b>。</p><p class="muted">收纳后战斗/渡劫中不可催动，重新召唤即可。</p>`));
       const repairLack = matsLack({ '青石片': 2 }) || (c.copper < 30 ? `铜钱不足（须30文，你有 ${c.copper} 文）` : '');
@@ -2821,7 +2915,7 @@ function openPeopleChoice() {
   openChoice({ id: 'panel-people', title: '势力 · 人物', visual: () => placeVisual(),
     visualAlt: () => S.char.location + '场景',
     intro: () => { const here = S.world.npcs.filter(n => n.location === S.char.location);
-      return `${esc(S.char.location)}同地人物 ${here.length} 人。选一位人物交谈，或查看声望与全南境动向。`; },
+      return `${esc(S.char?.location || '')}同地人物 ${here.length} 人。选一位人物交谈，或查看声望与全南境动向。`; },
     extraHtml: () => contentBox(npcListEntry(), 'NPC动向', 'npcList'),
     options: () => { const c = S.char;
       const here = S.world.npcs.filter(n => n.location === c.location);
@@ -3100,12 +3194,96 @@ function openGoalsChoice() {
 }
 window.FCGoals = { compute: computeGoals, open: openGoalsChoice };
 
+
+// ---------- A批 地图主界面：中央地图/左角色/右附近/右下任务栏/底部入口 ----------
+function mapData() { return S.world?.map || S.systems?.map || null; }
+function placeById(id) { return mapData()?.places.find(x => x.place_id === id) || null; }
+function openPlaceChoice(placeId) {
+  const pl = placeById(placeId); if (!pl) return;
+  const c = S.char, here = c.place_id === placeId || c.location === pl.name;
+  const edges = (mapData()?.edges || []).filter(e => e.from === placeId || e.to === placeId);
+  openChoice({ id: 'place-' + placeId, title: pl.name, visual: pl.visual_id || 'scene_nanjing', visualAlt: pl.name,
+    intro: () => `${esc(pl.type || '')} · ${pl.content_status === 'open' ? '已开放' : '未开放（骨架，明示不冒充内容）'}${here ? ' · 你在此地' : ''}<br>
+      危险：${esc(pl.danger_level || '未知')} · 环境：${esc(pl.environment?.terrain || '')}${pl.environment?.spirit ? ' · 灵气' + esc(pl.environment.spirit) : ''}<br>
+      ${pl.faction_id ? '势力：' + esc(pl.faction_id) + '<br>' : ''}${pl.entry_conditions?.note ? '进入条件：' + esc(pl.entry_conditions.note) + '<br>' : ''}
+      ${pl.unlock ? esc(pl.unlock) : ''}`,
+    extraHtml: () => edges.length ? `<h3>路线</h3>${edges.map(e => { const other = placeById(e.from === placeId ? e.to : e.from);
+      return `<div class="stat"><span>${esc(other?.name || '')} · ${esc(e.road_type)}</span><span class="muted">${e.distance_li}里 · ${e.base_ticks}tick · 途中事件${e.danger?.eventRate ?? ''}% · ${(e.transport_modes || []).map(m => mapData().transportModes[m]?.name || m).join('/')} · ${e.content_status === 'open' ? '已开放' : '未开放'}</span></div>`; }).join('')}` : '',
+    options: () => {
+      const opts = [];
+      if (pl.layer === 'site' && pl.content_status === 'open' && !here)
+        opts.push({ id: 'place-travel', glyph: '行', name: '前往' + pl.name, meta: '打开旅行选择弹窗确认出发（B批赶路过程闭环）', next: () => openTravelChoice() });
+      if (pl.layer === 'site' && pl.content_status !== 'open')
+        opts.push({ id: 'place-closed', glyph: '锁', name: '尚未开放', meta: pl.unlock || '骨架节点', disabled: true, disabledReason: '未开放' });
+      if (here) opts.push({ id: 'place-here-act', glyph: '行', name: '在此地行动', meta: '探索/休息/旅行等行动弹窗', next: () => openPanel('act') });
+      opts.push({ id: 'place-people', glyph: '人', name: '附近人物', meta: '势力·人物弹窗（对话选择链）', next: () => openPanel('people') });
+      opts.push({ id: 'place-quest', glyph: '托', name: '委托板', meta: '任务弹窗选择链', next: () => openPanel('quest') });
+      return opts; } });
+}
+function mapHtml() {
+  const m = mapData(); if (!m) return '<div class="card map-card" data-map-card><b>世界地图</b><p class="muted">地图数据载入中…</p></div>';
+  const layer = S.mapLayer || 'region';
+  const nodes = layer === 'region' ? m.places.filter(x => x.layer === 'site')
+    : layer === 'continent' ? m.places.filter(x => x.layer === 'region' || x.place_id === 'continent_qinglan')
+    : m.places.filter(x => x.layer === 'continent' || x.layer === 'world');
+  const ids = new Set(nodes.map(x => x.place_id));
+  const edges = m.edges.filter(e => ids.has(e.from) && ids.has(e.to));
+  const cur = S.char.place_id;
+  return `<div class="card map-card" data-map-card>
+    <div class="row" style="justify-content:space-between;align-items:baseline"><b class="gold">世界地图 · ${{world:'世界总图',continent:'青岚洲大陆',region:'南境区域'}[layer]}</b>
+    <span class="row">${[['world','世界'],['continent','大陆'],['region','区域']].map(([l,n]) =>
+      `<button class="btn small ${layer===l?'primary':'ghost'}" data-map-layer="${l}" type="button">${n}</button>`).join('')}</span></div>
+    <svg class="world-map" viewBox="0 0 100 100" role="img" aria-label="世界地图">
+      ${edges.map(e => { const a = placeById(e.from), b = placeById(e.to); return a && b ?
+        `<line x1="${a.coord.x}" y1="${a.coord.y}" x2="${b.coord.x}" y2="${b.coord.y}" class="map-edge ${e.content_status==='open'?'':'skeleton'}"/>` : ''; }).join('')}
+      ${nodes.map(n => `<g class="map-node ${n.content_status==='open'?'open':'skeleton'} ${n.place_id===cur?'current':''}" data-place="${n.place_id}" tabindex="0" role="button" aria-label="${esc(n.name)}">
+        <circle cx="${n.coord.x}" cy="${n.coord.y}" r="${n.place_id===cur?3.2:2.4}"/>
+        <text x="${n.coord.x}" y="${n.coord.y - 4}" text-anchor="middle">${esc(n.name.replace(/（.*?）/g,''))}${n.content_status==='open'?'':'·未开放'}</text>
+        ${n.place_id===cur?`<text x="${n.coord.x}" y="${n.coord.y + 7}" text-anchor="middle" class="map-you">你在此地</text>`:''}</g>`).join('')}
+    </svg>
+    <p class="muted" style="margin:4px 0 0">你现在在<b>${esc(S.char?.location || '')}</b>（地图标记「你在此地」）。点任意地点开弹窗看详情、路线、交通与进入条件，确认后才出发；虚线与「未开放」为骨架节点，不冒充内容。坐标/危险/耗时初始平衡待胡确认。</p>
+  </div>`;
+}
+function nearbyHtml() {
+  const c = S.char, w = S.world, m = mapData();
+  const npcsHere = (w.npcs || []).filter(n => n.location === c.location);
+  const edges = (m?.edges || []).filter(e => e.from === c.place_id || e.to === c.place_id);
+  const resHere = (w.resources || []).filter(r => r.place === c.location);
+  return `<div class="card nearby-card" data-nearby-card><b class="gold">附近</b><p class="muted" style="margin:4px 0 0">点人物开拜访弹窗选话题；点可达地点开地点弹窗看路线与进入条件。</p>
+    <h3 style="margin:8px 0 4px">人物（${npcsHere.length}）</h3>
+    ${npcsHere.map(n => `<button class="nearby-row" data-nearby-people type="button"><span>${esc(n.name)}</span><span class="muted">${esc(n.role)} · ${esc(n.activity)}</span></button>`).join('') || '<p class="muted">此刻此地无关键人物</p>'}
+    <h3 style="margin:10px 0 4px">可达地点</h3>
+    ${edges.map(e => { const other = placeById(e.from === c.place_id ? e.to : e.from); return other ?
+      `<button class="nearby-row" data-place="${other.place_id}" type="button"><span>${esc(other.name)}</span><span class="muted">${e.distance_li}里 · ${e.base_ticks}tick · ${e.content_status==='open'?'已开放':'未开放'}</span></button>` : ''; }).join('') || '<p class="muted">无路线数据</p>'}
+    ${resHere.length ? `<h3 style="margin:10px 0 4px">资源点</h3>${resHere.map(r =>
+      `<div class="stat"><span>${esc(r.name)} · ${esc(r.item)}</span><span class="muted">储量 ${r.stock}/${r.max}</span></div>`).join('')}` : ''}
+  </div>`;
+}
+function taskBarHtml() {
+  const c = S.char, w = S.world, g = computeGoals();
+  const active = (w.quests || []).filter(q => c.quests?.[q.id] === 'active');
+  const routeTicks = to => { const r = w.routes?.[`${c.location}|${to}`] || w.routes?.[`${to}|${c.location}`]; return r ? `${r.li}里 · 约${r.ticks}tick` : '距离见地图路线'; };
+  return `<div class="card taskbar-card" data-taskbar-card>
+    <div class="row" style="justify-content:space-between;align-items:baseline"><b class="gold">任务栏</b>
+    <button class="btn small ghost" data-goal-list type="button">任务清单 ›</button></div>
+    <div class="goal-title">${esc(g.current.title)}</div>
+    <p class="muted" style="margin:4px 0 8px">${esc(g.current.detail)}</p>
+    <button class="btn primary" data-goal-go="${esc(g.current.action)}" type="button">${esc(g.current.actionName)} ›</button>
+    ${active.length ? `<h3 style="margin:12px 0 4px">进行中委托（${active.length}）</h3>${active.map(q => {
+      const held = c.inventory?.[q.item] || 0;
+      return `<button class="nearby-row" data-taskbar-quest type="button"><span>《${esc(q.title)}》</span>
+        <span class="muted">目标 ${esc(q.item)}×${q.dynamicQty ?? q.qty}（持有${held}）· ${esc(q.targetPlace)} · ${routeTicks(q.targetPlace)} · 报酬${q.dynamicReward ?? q.reward}文</span></button>`; }).join('')}
+      <p class="muted">任务标记/赶路过程/领取环节B批闭环；本批任务栏展示现有委托状态。</p>`
+    : '<p class="muted" style="margin-top:10px">暂无进行中委托。点上方按钮按当前目标行动，或去委托板接取；接取后委托会出现在这里，点委托开任务弹窗。</p>'}
+  </div>`;
+}
+
 function renderMain(app) {
   const c = S.char, w = S.world;
   const ri = c.realmInfo, next = ri.nextGate;
   const pct = next ? Math.min(100, Math.round(c.cultivation / next * 100)) : 100;
   const inView = S.view === 'battle' || S.view === 'world';
-  app.innerHTML = `<div class="layout">
+  app.innerHTML = `<div class="layout ow-layout">
    <aside><div class="card char-card">
      ${imgHtml(c.location_visual_id || PLACE_VISUAL[c.location], c.location + '场景', 'scene-img')}
      <h2>${esc(c.name)}</h2>
@@ -3113,6 +3291,9 @@ function renderMain(app) {
      <div style="margin:10px 0"><span class="tag gold">${esc(ri.realm)}${ri.substage ? ' · ' + esc(ri.substage) : ''}</span>
      <span class="tag jade">${esc(c.location)}</span>${c.sect.member ? `<span class="tag gold">栖霞门·${esc(c.sect.rank || '外门弟子')}</span>` : ''}</div>
      <div class="stat"><span>修为</span><b>${c.cultivation}${next ? ' / ' + next : ''}</b></div><div class="bar"><i style="width:${pct}%"></i></div>
+     <div class="stat"><span>气血</span><span>${c.tribulation ? c.tribulation.hp + ' / ' + (c.tribulation.maxHp || '') + '（天劫中）' : c.personalTick < c.injuredUntil ? '重伤调息中' : '完好'} · 上限${60 + c.unlockedRealm * 110 + c.aptitude.constitution + c.equipmentStats.hp}</span></div>
+     <div class="stat"><span>灵力修正</span><span>+${c.equipmentStats.spirit}（装备）</span></div>
+     <div class="stat"><span>状态</span><span>${c.pendingEvent ? '有待处理事件' : c.tribulation ? '天劫进行中' : c.battle ? '战斗进行中' : c.personalTick < c.injuredUntil ? '重伤调息' : '常态'} · ${esc(c.location)}</span></div>
      <div class="stat"><span>灵根</span><span>${esc(c.aptitude.root)}灵根 · 纯度${c.aptitude.purity}</span></div>
      <div class="stat"><span>悟性 / 体质 / 心性</span><span>${c.aptitude.comprehension} / ${c.aptitude.constitution} / ${c.aptitude.temperament}</span></div>
      <div class="stat"><span>铜钱</span><b class="gold">${c.copper} 文</b></div>
@@ -3127,7 +3308,6 @@ function renderMain(app) {
      <button class="btn small danger-btn" id="dieBtn">了结此世</button>
      <button class="btn small ghost" id="logoutBtn">退出</button></div>
    </div>
-   <div class="card log-card"><div class="row" style="justify-content:space-between;align-items:baseline"><b>南境大事</b><button class="btn small ghost" data-world-log type="button">弹窗看全部 ›</button></div><div class="log world-log-preview">${w.events.slice(-3).reverse().map(e => `<b>[${e.tick}]</b> ${esc(e.text)}`).join('<br>')}</div></div>
    </aside>
    <section>
      <div class="card world-status">
@@ -3138,7 +3318,7 @@ function renderMain(app) {
        ${w.ambient.length ? `<div style="margin-top:6px">${w.ambient.map(e => `<span class="tag gold">${esc(e.place)}「${esc(e.name)}」${esc(e.effect)}</span>`).join('')}</div>` : '<p class="muted" style="margin:6px 0 0">此刻南境平静</p>'}
        ${c.pendingEvent ? '<p class="danger" style="margin:8px 0 0">有待处理的事件《' + esc(c.pendingEvent.title) + '》，请在事件弹窗中作出选择。</p>' : ''}
      </div>
-     ${inView ? '' : goalCardHtml()}
+     ${inView ? '' : mapHtml() + goalCardHtml()}
      ${inView ? `<div class="row" style="margin-bottom:12px"><button class="btn" id="backMain">‹ 返回主世界</button>
        <span class="muted">${S.view === 'battle' ? '战斗独立界面' : '地图·世界动态独立界面'}</span></div><div id="tabBody"></div>`
      : `<div class="entry-grid" role="navigation" aria-label="功能入口">
@@ -3146,13 +3326,20 @@ function renderMain(app) {
          <button class="entry-card" data-open="goals"><span class="entry-glyph">标</span><span>任务</span><small>目标·清单</small></button>
          ${TABS.map(([id, name]) => `<button class="entry-card" data-tab="${id}"><span class="entry-glyph">${TAB_GLYPH[id] || '·'}</span><span>${name}</span><small>${id === 'battle' || id === 'world' ? '弹窗确认后进入' : '弹窗选择'}</small></button>`).join('')}
        </div>
-       <p class="muted">主世界常驻于此；每个入口都先开弹窗自行选择，确认后才执行；战斗与地图经弹窗确认后进入独立界面。</p>`}
-   </section></div>`;
+       <p class="muted">地图为主体、弹窗为主要交互；底部入口只开弹窗自行选择，确认后才执行；战斗与地图动态经弹窗确认后进入独立界面。</p>`}
+   </section>
+   <aside class="ow-right">${inView ? '' : nearbyHtml() + taskBarHtml()}
+   <div class="card log-card"><div class="row" style="justify-content:space-between;align-items:baseline"><b>南境大事</b><button class="btn small ghost" data-world-log type="button">弹窗看全部 ›</button></div><div class="log world-log-preview">${w.events.slice(-3).reverse().map(e => `<b>[${e.tick}]</b> ${esc(e.text)}`).join('<br>')}</div></div>
+   </aside></div>`;
   app.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => openPanel(b.dataset.tab));
+  app.querySelectorAll('[data-place]').forEach(b => b.addEventListener('click', () => openPlaceChoice(b.dataset.place)));
+  app.querySelectorAll('[data-map-layer]').forEach(b => b.addEventListener('click', () => { S.mapLayer = b.dataset.mapLayer; render(); }));
+  app.querySelectorAll('[data-nearby-people]').forEach(b => b.addEventListener('click', () => openPanel('people')));
+  app.querySelectorAll('[data-taskbar-quest]').forEach(b => b.addEventListener('click', () => openPanel('quest')));
   app.querySelector('[data-open="cultivate"]')?.addEventListener('click', openCultivate);
   app.querySelector('[data-open="goals"]')?.addEventListener('click', openGoalsChoice);
-  app.querySelector('[data-goal-list]')?.addEventListener('click', openGoalsChoice);
-  app.querySelector('[data-goal-go]')?.addEventListener('click', e => goalAction(e.currentTarget.dataset.goalGo));
+  app.querySelectorAll('[data-goal-list]').forEach(b => b.addEventListener('click', openGoalsChoice));
+  app.querySelectorAll('[data-goal-go]').forEach(b => b.addEventListener('click', e => goalAction(e.currentTarget.dataset.goalGo)));
   app.querySelector('[data-world-log]')?.addEventListener('click', () => openInfo({ id:'world-log', title:'南境大事',
     visual:'scene_nanjing', visualAlt:'南境全景',
     html: () => `<div class="log">${S.world.events.slice(-30).reverse().map(e => `<b>[${e.tick}]</b> ${esc(e.text)}`).join('<br>')}</div>` }));
@@ -3163,7 +3350,7 @@ function renderMain(app) {
   $('#refreshBtn').onclick = async () => {
     const ok = await confirmModal({ title: '刷新世界', confirmText: '确认刷新',
       body: '<p>重新载入世界与角色状态？</p><p class="muted">只读刷新，不推进世界时间、不耗寿元。</p>' });
-    if (ok) { await refresh(true, { systems: true }); openResult('世界已刷新', `<p>南境第 ${S.world.day} 日 · tick ${S.world.tick} · ${esc(S.char.location)}。</p>`); } };
+    if (ok) { await refresh(true, { systems: true }); openResult('世界已刷新', `<p>南境第 ${S.world.day} 日 · tick ${S.world.tick} · ${esc(S.char?.location || '')}。</p>`); } };
   $('#logoutBtn').onclick = confirmLogout;
   $('#dieBtn').onclick = async () => {
     const ok = await confirmModal({ title: '了结此世', danger: true, confirmText: '确认了结',
@@ -3343,7 +3530,7 @@ function gridBattleHtml(b, skills) {
       <button class="btn" data-bact="skill" ${skills.length ? '' : 'disabled'}>技能</button>
       <button class="btn" data-bact="defend">防御</button>
       ${b.pill ? `<button class="btn" data-bact="pill" ${b.pill.remaining > 0 ? '' : 'disabled'}>服${esc(b.pill.item)}回血${b.pill.heal}（剩${b.pill.remaining}/${b.pill.maxPerBattle}）</button>` : ''}
-      <button class="btn" data-bact="artifact" ${S.char.artifact.state === 'hovering' && b.artifactReadyAt <= b.turn ? '' : 'disabled'}>法宝·照水月华${b.artifactReadyAt > b.turn ? `（冷却至第${b.artifactReadyAt}回合）` : S.char.artifact.state === 'hovering' ? '' : '（未悬浮）'}</button>
+      <button class="btn" data-bact="artifact" ${S.char.artifact.state === 'hovering' && S.char.artifact.durability > 0 && b.artifactReadyAt <= b.turn ? '' : 'disabled'}>法宝·照水月华${S.char.artifact.durability <= 0 ? '（已损毁，须修复）' : b.artifactReadyAt > b.turn ? `（冷却至第${b.artifactReadyAt}回合）` : S.char.artifact.state === 'hovering' ? `（耐久${S.char.artifact.durability}）` : '（未悬浮）'}</button>
       <button class="btn" data-bact="wait">等待</button>
       <button class="btn danger-btn" data-bact="retreat">撤退（${b.retreatRate}%）</button>
     </div>
