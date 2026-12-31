@@ -10,6 +10,18 @@ const sph=(r,m,x,y,z,sx=1,sy=1,sz=1)=>{const o=mesh(new THREE.SphereGeometry(r,2
 const cyl=(rt,rb,h,m,x,y,z,seg=12)=>mesh(new THREE.CylinderGeometry(rt,rb,h,seg),m,x,y,z);
 const box=(w,h,d,m,x,y,z)=>mesh(new THREE.BoxGeometry(w,h,d),m,x,y,z);
 const cone=(r,h,m,x,y,z,seg=12)=>mesh(new THREE.ConeGeometry(r,h,seg),m,x,y,z);
+// 轮廓更自然的布料体块：以截面曲线生成，不再用直筒代替躯干与衣摆
+const lathe=(profile,m,x,y,z,segments=24)=>{
+  const pts=profile.map(([r,h])=>new THREE.Vector2(r,h));
+  return mesh(new THREE.LatheGeometry(pts,segments),m,x,y,z);
+};
+// 贴合肩线的披肩，作为独立布层，边缘略有起伏
+const mantleGeo=()=>{
+  const g=new THREE.SphereGeometry(1,28,16,0,Math.PI*2,0,Math.PI*0.58);
+  const p=g.attributes.position;
+  for(let i=0;i<p.count;i++){const y=p.getY(i);p.setY(i,y*(1+0.045*Math.sin(i*1.7)));}
+  g.computeVertexNormals();return g;
+};
 
 export const SPECS={
  player:{height:1.42,skin:0xf3c9a2,hair:0x2b2119,robe:0x38618c,inner:0xf0e6d2,belt:0x7a5a38,pants:0x4a4238,shoe:0x3a2e24,hairStyle:'topknot',build:0.88,headR:0.205,blush:true},
@@ -75,13 +87,22 @@ export function makeCharacter(id){
   const root=new THREE.Group();
   const hips=new THREE.Group(); hips.position.y=H*0.52; root.add(hips);
   // 下摆/裙
-  if(sp.skirt){ const sk=cyl(0.20*u*b,0.34*u,0.52*u,mat(sp.pants),0,-0.20*u,0,14); hips.add(sk); }
-  else { const hem=cyl(0.21*u*b,0.27*u*b,0.34*u,robe,0,-0.13*u,0,14); hips.add(hem); }
+  if(sp.skirt){
+    const sk=lathe([[0.17*u*b,-0.48*u],[0.20*u*b,-0.38*u],[0.25*u*b,-0.20*u],[0.34*u,-0.02*u],[0.31*u,0.05*u]],mat(sp.pants),0,0,0,24);hips.add(sk);
+    // 外层裙片形成前后错落的衣料层次
+    for(let i=0;i<4;i++){const panel=box(0.105*u,0.39*u,0.018*u,robe,(i-1.5)*0.105*u,-0.22*u,0.235*u);panel.rotation.z=(i-1.5)*0.09;hips.add(panel);}
+  } else {
+    const hem=lathe([[0.16*u*b,-0.34*u],[0.19*u*b,-0.25*u],[0.23*u*b,-0.08*u],[0.29*u*b,0.08*u],[0.28*u*b,0.13*u]],robe,0,0,0,24);hips.add(hem);
+  }
   hips.add(cyl(0.20*u*b,0.22*u*b,0.13*u,beltM,0,0.10*u,0,14));       // 腰带
   const knot=box(0.09*u,0.16*u,0.04,beltM,0.10*u*b,0.02*u,0.20*u*b); knot.rotation.z=0.15; hips.add(knot);
   const pouch=box(0.13*u,0.16*u,0.07,mat(0x9a7a4e),-0.24*u*b,0.0,0.06*u); hips.add(pouch); // 荷包
   const spine=new THREE.Group(); spine.position.y=0.14*u; spine.rotation.x=sp.hunch||0; hips.add(spine);
-  const chest=cyl(0.185*u*b,0.225*u*b,0.46*u,robe,0,0.24*u,0,16); chest.scale.z=0.82; spine.add(chest);
+  const chest=lathe([[0.12*u*b,0.00*u],[0.16*u*b,0.07*u],[0.19*u*b,0.22*u],[0.205*u*b,0.38*u],[0.16*u*b,0.48*u],[0.10*u*b,0.52*u]],robe,0,0.02*u,0,24);chest.scale.z=0.82;spine.add(chest);
+  // 肩披与衣领外层：强调人物轮廓、衣料厚度和身份感
+  const mantle=mesh(mantleGeo(),mat(new THREE.Color(sp.robe).multiplyScalar(0.82).getHex()),0,0.43*u,-0.005*u);
+  mantle.scale.set(0.235*u*b,0.17*u,0.19*u);spine.add(mantle);
+  const shoulderTrim=cyl(0.205*u*b,0.225*u*b,0.035*u,trim,0,0.40*u,0,24);shoulderTrim.scale.z=0.82;spine.add(shoulderTrim);
   const collar=cone(0.15*u*b,0.20*u,inner,0,0.50*u,0.045*u,12); collar.rotation.x=Math.PI; collar.scale.z=0.7; spine.add(collar); // 交领内衬
   const trim=mat(new THREE.Color(sp.robe).multiplyScalar(0.72).getHex());
   for(const s of [-1,1]){ const lapel=box(0.05*u,0.34*u,0.02,inner,s*0.07*u*b,0.34*u,0.165*u*b); lapel.rotation.z=s*0.35; spine.add(lapel);
@@ -106,7 +127,7 @@ export function makeCharacter(id){
     const side=s<0?'L':'R';
     const shoulder=new THREE.Group(); shoulder.position.set(s*0.23*u*b,0.44*u,0); spine.add(shoulder);
     shoulder.add(sph(0.105*u*b,robe,0,0,0));                            // 肩/袖头
-    const upper=cyl(0.085*u*b,0.115*u*b,0.34*u,robe,0,-0.18*u,0); shoulder.add(upper); // 宽袖上臂
+    const upper=lathe([[0.07*u*b,-0.36*u],[0.095*u*b,-0.28*u],[0.12*u*b,-0.12*u],[0.105*u*b,0.02*u],[0.075*u*b,0.10*u]],robe,0,-0.12*u,0,16);shoulder.add(upper); // 肩宽袖窄、袖口外展
     shoulder.add(cyl(0.118*u*b,0.122*u*b,0.05*u,trim,0,-0.33*u,0)); // 袖口滚边
     const elbow=new THREE.Group(); elbow.position.y=-0.36*u; shoulder.add(elbow);
     elbow.add(cyl(0.055*u,0.065*u,0.30*u,sp.accessory==='wrist'?mat(0x5a6e7e):inner,0,-0.14*u,0));
