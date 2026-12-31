@@ -185,6 +185,37 @@ let waterMesh;
   geo.setAttribute('color',new THREE.Float32BufferAttribute(colors,3)); geo.computeVertexNormals();
   const ground=new THREE.Mesh(geo,new THREE.MeshStandardMaterial({map:TEX.grass,vertexColors:true,roughness:1}));
   ground.receiveShadow=true; scene.add(ground);
+  // 远景山脉：两层环形山脊置于可玩地形之外，形成村庄纵深；不参与导航/碰撞。
+  function addDistantRidge(radius,thickness,baseY,peak,seed,palette){
+    const segments=192,positions=[],colors=[],indices=[];
+    const c0=new THREE.Color(palette[0]),c1=new THREE.Color(palette[1]),c2=new THREE.Color(palette[2]);
+    const wave=(a)=>0.5+0.22*Math.sin(a*7+seed)+0.16*Math.sin(a*13-seed*0.7)+0.09*Math.sin(a*29+seed*1.4);
+    for(let i=0;i<=segments;i++){
+      const a=i/segments*Math.PI*2,shape=wave(a);
+      const r=radius+Math.sin(a*5+seed)*3+Math.sin(a*11-seed)*1.4;
+      const top=baseY+peak*(0.42+shape*0.92);
+      const ridgeColor=c0.clone().lerp(c1,0.28+shape*0.38);
+      const summit=ridgeColor.clone().lerp(c2,Math.max(0,(shape-0.55)*0.9));
+      for(const side of [0,1]){
+        const rr=r+(side?thickness:0),x=Math.sin(a)*rr,z=Math.cos(a)*rr;
+        positions.push(x,baseY,z,x,top,z);
+        colors.push(ridgeColor.r,ridgeColor.g,ridgeColor.b,summit.r,summit.g,summit.b);
+      }
+    }
+    for(let i=0;i<segments;i++){
+      const q=i*4;
+      indices.push(q,q+1,q+5,q,q+5,q+4,q+2,q+6,q+7,q+2,q+7,q+3);
+      indices.push(q,q+4,q+6,q,q+6,q+2,q+1,q+3,q+7,q+1,q+7,q+5);
+    }
+    const g=new THREE.BufferGeometry();
+    g.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));
+    g.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));
+    g.setIndex(indices);g.computeVertexNormals();
+    const m=new THREE.Mesh(g,new THREE.MeshStandardMaterial({vertexColors:true,roughness:1,side:THREE.DoubleSide,fog:true}));
+    m.frustumCulled=true;m.castShadow=false;m.receiveShadow=false;scene.add(m);
+  }
+  addDistantRidge(112,12,-5,22,1.7,[0x657f80,0x829b91,0xb2b8a4]);
+  addDistantRidge(145,14,-9,29,4.2,[0x718a9b,0x91a7ad,0xc0c6c0]);
   // 水面：蓝绿半透+流动波纹纹理+日光高光（非镜面塑料）
   const waterTex=canvasTex(256,(x,s)=>{x.fillStyle='#7fb2c4';x.fillRect(0,0,s,s);
     for(let i=0;i<130;i++){x.globalAlpha=0.10+rnd()*0.22;x.strokeStyle=rnd()<0.6?'#e8f4f6':'#5d94ac';
