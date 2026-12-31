@@ -1522,15 +1522,20 @@ async function openReincarnationPanel(characterSnapshot) {
     if(!Array.isArray(origins)||!origins.length){showToast(data.j?.error||'轮回出身资料读取失败');return;}
     const history=Array.isArray(c.pastLives)?c.pastLives:[];
     const historyHtml=history.length?'<p>前世记录：'+history.map(v=>escapeHtml('第'+v.lifeNumber+'世 · '+v.originName+' · '+(v.death?.realm||'境界未知'))).join('；')+'</p>':'<p>这是当前角色的第一世。</p>';
-    const choices=origins.map(o=>({choice_id:o.id,text:o.name+' · '+o.location+' · '+o.familyTier}));
+    // 当前客户端只有石溪村 site_shixi 场景包；其他出身地尚无对应3D场景，不能把角色伪装传送到石溪村。
+    const playableOrigins=origins.filter(o=>o.location==='石溪村');
+    const lockedOrigins=origins.filter(o=>o.location!=='石溪村');
+    const choices=playableOrigins.map(o=>({choice_id:o.id,text:o.name+' · '+o.location+' · '+o.familyTier}));
     choices.push({choice_id:'cancel',text:'暂不轮回'});
-    openChoiceDialogue('轮回 · 选择下一世出身',historyHtml+'<p>前世修为、财富、装备与关系不会继承；仅保留一条机缘线索。选择出身后，将重新经历三幕童年。</p>',choices,async originId=>{
+    const lockedHtml=lockedOrigins.length?'<p class="note">尚未开放对应3D场景：'+lockedOrigins.map(o=>escapeHtml(o.name+'（'+o.location+'）')).join('、')+'。场景完成后开放选择。</p>':'';
+    openChoiceDialogue('轮回 · 选择下一世出身',historyHtml+'<p>前世修为、财富、装备与关系不会继承；仅保留一条机缘线索。选择出身后，将重新经历三幕童年。</p>'+lockedHtml,choices,async originId=>{
       if(originId==='cancel'){closeDialogue();reincarnationBusy=false;return;}
       const chosen=origins.find(o=>o.id===originId);
       const result=await api('/reincarnate',{characterId,origin:originId});
       if(!result.j?.ok||!result.j.character){closeDialogue();showToast(result.j?.error||'轮回结算失败');reincarnationBusy=false;return;}
       const next=result.j.character;
       characterStage=next.stage||'childhood';
+      window.__fcReincarnatedOrigin=originId;
       localStorage.setItem('fc_char',String(next.id||characterId));
       player.x=SCENE.spawn.x;player.z=SCENE.spawn.z;player.heading=SCENE.spawn.heading;player.y=heightAt(player.x,player.z);
       closeDialogue();
@@ -1767,7 +1772,15 @@ async function savePos(){ if(!token||!characterId)return;
   try{await fetch(API_CFG.apiUrl('/position'),{method:'POST',headers:{'Content-Type':'application/json',...(API_CFG.publishableKey?{apikey:API_CFG.publishableKey}:{}),Authorization:'Bearer '+token},
     body:JSON.stringify({characterId,place_id:SCENE.place_id,x:+player.x.toFixed(2),z:+player.z.toFixed(2),heading:+player.heading.toFixed(3)})});}catch{} }
 applyDebugMode();
-loadEcologyMeta().then(() => initFromServer()).then(() => loadStory()).then(async () => { if (token && characterId) { const r = await api('/ecology?characterId=' + characterId); if (r.j.ok) applyEcology(r.j.ecology); } });
+loadEcologyMeta().then(() => initFromServer()).then(async () => {
+  if (token && characterId && characterStage === 'childhood') {
+    const data = await api('/origins');
+    const current = await api('/character?id='+encodeURIComponent(characterId));
+    const origin = data.j?.origins?.find(o => o.id === current.j?.character?.origin);
+    if (origin) showChildhoodSequence(origin, Number(current.j?.character?.childhoodStep)||0);
+    else showToast('童年剧情资料暂不可用，请勿重复创建角色');
+  } else await loadStory();
+}).then(async () => { if (token && characterId && characterStage !== 'childhood') { const r = await api('/ecology?characterId=' + characterId); if (r.j.ok) applyEcology(r.j.ecology); } });
 addEventListener('beforeunload',()=>{if(token&&characterId)fetch(API_CFG.apiUrl('/position'),
   {method:'POST',keepalive:true,headers:{'Content-Type':'application/json',...(API_CFG.publishableKey?{apikey:API_CFG.publishableKey}:{}),Authorization:'Bearer '+token},
    body:JSON.stringify({characterId,place_id:SCENE.place_id,x:player.x,z:player.z,heading:player.heading})}).catch(()=>{});});
