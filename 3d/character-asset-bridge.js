@@ -122,6 +122,8 @@ export function getCharacterAssetState(character) {
 function playState(character, stateName, fade = 0.18) {
   const state = characterStates.get(character);
   if (!state || state.activeName === stateName) return;
+  if (state.activeName === 'death') return;
+  if (['attack', 'hit'].includes(state.activeName) && state.activeAction?.isRunning()) return;
   const patterns = { idle: /idle|stand|breath/i, walk: /walk|walking/i, run: /run|sprint/i, talk: /talk|speak|gesture/i };
   const clip = findClip(state.animations, state.spec.animations?.[stateName], patterns[stateName] || /idle/i);
   if (!clip) return;
