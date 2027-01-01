@@ -5197,7 +5197,8 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
     const requestCharacter = requestAccount && ctx.body.characterId ? db.characters[ctx.body.characterId] : null;
     const requestKey = requestCharacter && requestCharacter.account === requestAccount
       ? `http:${pathname}:${ctx.body.op || 'single'}:${requestId}` : null;
-    if (requestKey && requestCharacter.processedRequests?.[requestKey]) {
+    if (requestKey) requestCharacter.processedRequests ||= {};
+    if (requestKey && requestCharacter.processedRequests[requestKey]) {
       return { status: 200, body: { ...structuredClone(requestCharacter.processedRequests[requestKey]), duplicate: true } };
     }
     try { await fn(ctx); } catch (e) { return { status: 500, body: { error: String(e.message || e) } }; }
