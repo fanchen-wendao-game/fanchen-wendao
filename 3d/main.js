@@ -1831,7 +1831,8 @@ function showEncounter(m) {
       if (!token || !characterId) { showToast('游客演示：登录后战斗/观察才结算存档'); return; }
       if (choiceId === 'fight') {
         const r = await api('/battle3d', { characterId, op: 'start', monster_id: m.monster_id,
-          x: player.x, z: player.z, place_id: SCENE.place_id, source: 'encounter' });
+          x: player.x, z: player.z, place_id: SCENE.place_id, source: 'encounter',
+          requestId: 'b3d_start_' + (crypto.randomUUID ? crypto.randomUUID() : Date.now() + '_' + Math.random().toString(36).slice(2)) });
         if (r.j.ok) { applyEcology(r.j.ecology); showBattle(r.j.battle3d); }
         else showToast(r.j.error || '无法交战');
       } else if (choiceId === 'observe') {
