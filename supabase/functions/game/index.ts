@@ -4616,6 +4616,9 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
       const c = getOwned(ctx, characterId); if (!c) return;
       if (!requireFormal(c, ctx)) return;
       if (op === 'gather') {
+        const gatherRequestKey = requestId ? `production:gather:${String(requestId).slice(0, 120)}` : null;
+        if (gatherRequestKey && c.processedRequests[gatherRequestKey])
+          return send(ctx, 200, { ...structuredClone(c.processedRequests[gatherRequestKey]), duplicate: true, character: pubChar(c), worldTick: db.world.tick });
         const node = RESOURCE_NODES.find(n => n.id === nodeId);
         if (!node) return send(ctx, 400, { error: '无此资源点' });
         if (c.location !== node.place) return send(ctx, 400, { error: `须在${node.place}采集` });
@@ -4639,7 +4642,13 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
         let learned = null;
         if (!c.recipes.includes('回气丹方')) { c.recipes.push('回气丹方'); learned = '回气丹方'; }
         if (!c.recipes.includes('青锋图')) { c.recipes.push('青锋图'); learned = (learned ? learned + '、' : '') + '青锋图'; }
-        save(); return send(ctx, 200, { ok: true, node: { ...node, stock: stock.stock }, qty, ambientBonus: amb, level, rare, learnedRecipe: learned, character: pubChar(c), worldTick: db.world.tick });
+        const result = { ok: true, node: { ...node, stock: stock.stock }, qty, ambientBonus: amb, level, rare, learnedRecipe: learned };
+        if (gatherRequestKey) {
+          c.processedRequests[gatherRequestKey] = structuredClone(result);
+          const ids = Object.keys(c.processedRequests);
+          if (ids.length > 300) for (const id of ids.slice(0, ids.length - 300)) delete c.processedRequests[id];
+        }
+        save(); return send(ctx, 200, { ...result, character: pubChar(c), worldTick: db.world.tick });
       }
       if (op === 'alchemy') {
         const r = ALCHEMY[recipe];
