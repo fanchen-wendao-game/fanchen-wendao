@@ -2300,7 +2300,12 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
   function idempotent(c, requestId, fn) {
     if (requestId && c.processedRequests[requestId]) return { duplicate: true, ...c.processedRequests[requestId] };
     const result = fn();
-    if (requestId && !result.error) c.processedRequests[requestId] = result;
+    if (requestId && !result.error) {
+      // 缓存不可变快照，避免结果对象引用后续被修改；同时限制存档增长。
+      c.processedRequests[requestId] = structuredClone(result);
+      const ids = Object.keys(c.processedRequests);
+      if (ids.length > 300) for (const id of ids.slice(0, ids.length - 300)) delete c.processedRequests[id];
+    }
     return result;
   }
 
@@ -3760,7 +3765,8 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
       // start/act 的每次成功响应都按 requestId 幂等缓存；包括未结束的回合，
       // 防止客户端超时重试把同一招重复执行。仅保留最近300条，避免存档无限增长。
       if (requestId && ['start','act'].includes(op)) {
-        c.processedRequests[requestId] = result;
+        // 同样保存独立快照，避免战斗对象后续变化污染已确认的幂等响应。
+        c.processedRequests[requestId] = structuredClone(result);
         const ids = Object.keys(c.processedRequests);
         if (ids.length > 300) for (const id of ids.slice(0, ids.length - 300)) delete c.processedRequests[id];
       }
