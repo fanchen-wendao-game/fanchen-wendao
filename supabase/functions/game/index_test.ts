@@ -283,4 +283,19 @@ test("same childhood requestId replays a safe snapshot without repeating relatio
   assert.equal(snapshot.world_tick, tickAfterTravel, "replayed travel must not advance world time twice");
   assert.equal(snapshot.state.characters[characterId].location, afterTravel.location);
   assert.equal(snapshot.state.characters[characterId].personalTick, afterTravel.personalTick);
+
+  // 跨账号不得借用他人的 characterId/requestId 命中幂等缓存。
+  const otherRegistered = await call("POST", "/register", {
+    username: "travel-other-account", password: "test-password-123"
+  });
+  assert.equal(otherRegistered.status, 201, JSON.stringify(otherRegistered.body));
+  const otherLogin = await call("POST", "/login", {
+    username: "travel-other-account", password: "test-password-123"
+  });
+  assert.equal(otherLogin.status, 200, JSON.stringify(otherLogin.body));
+  const crossAccountReplay = await call("POST", "/travel", travelBody, otherLogin.body.token);
+  assert.equal(crossAccountReplay.status, 403, "another account must not replay a character's cached operation");
+  assert.notEqual(crossAccountReplay.body?.duplicate, true);
+  assert.equal(snapshot.state.characters[characterId].location, afterTravel.location);
+  assert.equal(snapshot.state.characters[characterId].personalTick, afterTravel.personalTick);
 });
