@@ -73,3 +73,70 @@ test("pending mirror recovery completes after a partial mirror write failure", a
   assert.equal(accounts.length, 1, "account mirror should be written once");
   assert.equal(accounts[0].username_key, "mirror-recovery-test");
 });
+
+test("concurrent first writes serialize through snapshot CAS without losing either account", async () => {
+  let snapshot = null;
+  let initialReads = 0;
+  let releaseInitialReads;
+  const initialReadGate = new Promise(resolve => { releaseInitialReads = resolve; });
+  const mirrors = new Map();
+
+  const fetchImpl = async (input, init = {}) => {
+    const url = new URL(String(input));
+    const table = url.pathname.split("/").pop();
+    const method = init.method || "GET";
+    const payload = init.body ? JSON.parse(String(init.body)) : null;
+
+    if (table === "game_state" && method === "GET") {
+      if (!snapshot && initialReads < 2) {
+        initialReads += 1;
+        if (initialReads === 2) releaseInitialReads();
+        await initialReadGate;
+      }
+      return new Response(JSON.stringify(snapshot ? [snapshot] : []), { status: 200 });
+    }
+    if (table === "game_state" && method === "POST") {
+      if (snapshot) return new Response("duplicate key", { status: 409 });
+      snapshot = payload[0];
+      return new Response(JSON.stringify([snapshot]), { status: 201 });
+    }
+    if (table === "game_state" && method === "PATCH") {
+      if (!snapshot) return new Response("[]", { status: 200 });
+      const params = new URLSearchParams(url.search);
+      const version = Number(params.get("state->>_version")?.replace("eq.", ""));
+      const tick = Number(params.get("world_tick")?.replace("eq.", ""));
+      const pending = params.get("state->>_mirror_pending") === "eq.true";
+      if (snapshot.world_tick !== tick || snapshot.state._version !== version ||
+          (pending && snapshot.state._mirror_pending !== true)) return new Response("[]", { status: 200 });
+      snapshot = { ...snapshot, state: payload.state };
+      return new Response(JSON.stringify([snapshot]), { status: 200 });
+    }
+    if (["world_state", "market_items", "accounts", "characters"].includes(table) && method === "POST") {
+      const rows = mirrors.get(table) || [];
+      const key = table === "accounts" ? "username_key" : table === "characters" ? "id" : table === "world_state" ? "id" : "item_name";
+      for (const row of payload || []) {
+        const idx = rows.findIndex(existing => existing[key] === row[key]);
+        if (idx >= 0) rows[idx] = row; else rows.push(row);
+      }
+      mirrors.set(table, rows);
+      return new Response("", { status: 201 });
+    }
+    return new Response("unexpected mock request", { status: 500 });
+  };
+
+  const handler = createEdgeHandler({
+    env: { SUPABASE_URL: "https://mock.supabase.co", SUPABASE_SERVICE_ROLE_KEY: "service_role_test" },
+    fetchImpl,
+    rateLimit: { generalPerMinute: 100, authPerMinute: 100 },
+  });
+
+  const register = username => handler({
+    method: "POST", pathname: "/register", headers: { "x-forwarded-for": "127.0.0.1" },
+    body: { username, password: "test-password-123" },
+  });
+  const results = await Promise.all([register("parallel-alpha"), register("parallel-beta")]);
+  assert.deepEqual(results.map(x => x.status).sort(), [201, 201], "both concurrent registrations should succeed");
+  const accounts = mirrors.get("accounts") || [];
+  assert.deepEqual(accounts.map(x => x.username_key).sort(), ["parallel-alpha", "parallel-beta"]);
+  assert.equal(snapshot?.state?._mirror_pending, undefined, "all mirror writes must be finalized");
+});
