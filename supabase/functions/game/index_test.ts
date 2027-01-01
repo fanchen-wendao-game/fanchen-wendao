@@ -200,7 +200,7 @@ test("unrecovered pending mirrors block subsequent game mutations", async () => 
   assert.equal(accountMirrorAttempts, 2, "each request should attempt recovery before game logic");
 });
 
-test("same explore requestId returns the original result without applying rewards twice", async () => {
+test("same childhood requestId replays a safe snapshot without repeating relationship changes", async () => {
   let snapshot = null;
   const mirrors = new Map();
   const fetchImpl = async (input, init = {}) => {
@@ -208,7 +208,6 @@ test("same explore requestId returns the original result without applying reward
     const table = url.pathname.split("/").pop();
     const method = init.method || "GET";
     const payload = init.body ? JSON.parse(String(init.body)) : null;
-
     if (table === "game_state" && method === "GET")
       return new Response(JSON.stringify(snapshot ? [snapshot] : []), { status: 200 });
     if (table === "game_state" && method === "POST") {
@@ -240,42 +239,35 @@ test("same explore requestId returns the original result without applying reward
     }
     return new Response("unexpected mock request", { status: 500 });
   };
-
   const handler = createEdgeHandler({
     env: { SUPABASE_URL: "https://mock.supabase.co", SUPABASE_SERVICE_ROLE_KEY: "service_role_test" },
-    fetchImpl,
-    rateLimit: { generalPerMinute: 1000, authPerMinute: 1000 },
+    fetchImpl, rateLimit: { generalPerMinute: 1000, authPerMinute: 1000 },
   });
-  const call = async (method, pathname, body = {}, token = null) => {
-    const result = await handler({
-      method, pathname, headers: { "x-forwarded-for": "127.0.0.1", ...(token ? { authorization: `Bearer ${token}` } : {}) },
-      body,
-    });
-    return result;
-  };
-
-  const registered = await call("POST", "/register", { username: "explore-idem-test", password: "test-password-123" });
+  const call = async (method, pathname, body = {}, token = null) => handler({
+    method, pathname,
+    headers: { "x-forwarded-for": "127.0.0.1", ...(token ? { authorization: `Bearer ${token}` } : {}) },
+    body,
+  });
+  const registered = await call("POST", "/register", { username: "childhood-idem-test", password: "test-password-123" });
   assert.equal(registered.status, 201);
-  const loggedIn = await call("POST", "/login", { username: "explore-idem-test", password: "test-password-123" });
-  assert.equal(loggedIn.status, 200);
-  const token = loggedIn.body.token;
-  const created = await call("POST", "/character", { name: "幂等测试角色", origin: "origin_mountain_orphan" }, token);
+  const login = await call("POST", "/login", { username: "childhood-idem-test", password: "test-password-123" });
+  assert.equal(login.status, 200);
+  const token = login.body.token;
+  const created = await call("POST", "/character", { name: "童年幂等测试", origin: "origin_mountain_orphan" }, token);
   assert.equal(created.status, 201);
   const characterId = created.body.character.id;
 
-  for (let step = 0; step < 3; step++) {
-    const childhood = await call("POST", "/childhood", { characterId, option: 0, requestId: `childhood-step-${step}` }, token);
-    assert.equal(childhood.status, 200, `childhood step ${step} should complete: ${JSON.stringify(childhood.body)}`);
-  }
-
-  const before = snapshot.state.characters[characterId];
-  assert.notEqual(before.stage, "childhood", "character must finish childhood before exploring");
-  const exploreBody = { characterId, action: "explore", requestId: "explore-once-001" };
-  const first = await call("POST", "/action", exploreBody, token);
+  const first = await call("POST", "/childhood", { characterId, option: 0, requestId: "same-childhood-choice" }, token);
   assert.equal(first.status, 200, JSON.stringify(first.body));
   const afterFirst = structuredClone(snapshot.state.characters[characterId]);
-  const second = await call("POST", "/action", exploreBody, token);
-  assert.equal(second.status, 200);
-  assert.equal(second.body.duplicate, true, "retry should be identified as duplicate");
-  assert.deepEqual(snapshot.state.characters[characterId], afterFirst, "retry must not mutate character state or grant another reward");
+  const replay = await call("POST", "/childhood", { characterId, option: 0, requestId: "same-childhood-choice" }, token);
+  assert.equal(replay.status, 200);
+  assert.equal(replay.body.duplicate, true);
+  assert.deepEqual(snapshot.state.characters[characterId], afterFirst, "replay must not apply relationship or trait changes twice");
+
+  for (let step = 1; step < 3; step++) {
+    const next = await call("POST", "/childhood", { characterId, option: 0, requestId: `next-childhood-${step}` }, token);
+    assert.equal(next.status, 200, JSON.stringify(next.body));
+  }
+  assert.equal(snapshot.state.characters[characterId].stage, "formal");
 });
