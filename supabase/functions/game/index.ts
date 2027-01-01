@@ -2302,7 +2302,7 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
     const result = fn();
     if (requestId && !result.error) {
       // 缓存不可变快照，避免结果对象引用后续被修改；同时限制存档增长。
-      c.processedRequests[requestId] = structuredClone(result);
+      c.processedRequests[battleRequestKey] = structuredClone(result);
       const ids = Object.keys(c.processedRequests);
       if (ids.length > 300) for (const id of ids.slice(0, ids.length - 300)) delete c.processedRequests[id];
     }
@@ -3779,8 +3779,9 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
       const e = ensureEcology(c);
       if (op === 'state') return send(ctx, 200, { ok:true, battle3d:e.battle3d ? battle3dView(c) : null,
         ecology:ecologyView(c, c.pos ? { x:c.pos.x, z:c.pos.z } : null) });
-      if (requestId && c.processedRequests[requestId])
-        return send(ctx, 200, { ok:true, duplicate:true, ...c.processedRequests[requestId] });
+      const battleRequestKey = requestId ? `battle3d:${String(requestId).slice(0, 120)}` : null;
+      if (battleRequestKey && c.processedRequests[battleRequestKey])
+        return send(ctx, 200, { ok:true, duplicate:true, ...structuredClone(c.processedRequests[battleRequestKey]) });
       const pos = validatePlayerPos3d(c, { x, z, place_id });
       if (pos.error) return send(ctx, 400, { error:pos.error });
       let result;
@@ -3803,6 +3804,9 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
       const { characterId, action, ticks, item, qty, requestId, boost } = ctx.body;
       const c = getOwned(ctx, characterId); if (!c) return;
       if (!requireFormal(c, ctx)) return;
+      const actionRequestKey = requestId ? `action:${String(action || 'unknown')}:${String(requestId).slice(0, 120)}` : null;
+      const actionReplay = actionRequestKey && c.processedRequests?.[actionRequestKey];
+      if (actionReplay) return send(ctx, 200, { ...structuredClone(actionReplay), duplicate: true, character: pubChar(c), worldTick: db.world.tick });
       if (c.battle) return send(ctx, 400, { error: '网格战斗进行中，先完成或撤退', battle: battleView(c.battle) });
       if (action === 'cultivate') {
         if (c.personalTick < c.injuredUntil) return send(ctx, 400, { error: '重伤调息中，不能修炼' });
@@ -3823,19 +3827,31 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
         if (c.unlockedRealm === 0 && c.cultivation >= REALM_GATES[0]) { c.unlockedRealm = 1; logEvent(`${c.name} 引灵入体，踏入引灵境`); }
         advance(c, t);
         logEvent(`${c.name} 修炼 ${t} tick，修为 ${before}→${c.cultivation}`);
-        save(); return send(ctx, 200, { ok: true, gained: c.cultivation - before, efficiencyPct: effPct, boost: boostInfo, character: pubChar(c), worldTick: db.world.tick });
+        const result = { ok: true, gained: c.cultivation - before, efficiencyPct: effPct, boost: boostInfo };
+        if (actionRequestKey) {
+          c.processedRequests[actionRequestKey] = structuredClone(result);
+          const ids = Object.keys(c.processedRequests);
+          if (ids.length > 300) for (const id of ids.slice(0, ids.length - 300)) delete c.processedRequests[id];
+        }
+        save(); return send(ctx, 200, { ...result, character: pubChar(c), worldTick: db.world.tick });
       }
       if (action === 'rest') {
         const t = Math.max(1, Math.min(960, ticks || 8));
-        advance(c, t); save();
-        return send(ctx, 200, { ok: true, character: pubChar(c), worldTick: db.world.tick });
+        advance(c, t);
+        const result = { ok: true };
+        if (actionRequestKey) {
+          c.processedRequests[actionRequestKey] = structuredClone(result);
+          const ids = Object.keys(c.processedRequests);
+          if (ids.length > 300) for (const id of ids.slice(0, ids.length - 300)) delete c.processedRequests[id];
+        }
+        save(); return send(ctx, 200, { ...result, character: pubChar(c), worldTick: db.world.tick });
       }
       if (action === 'explore') { // v2.1：当日衰减曲线+见闻轮换去重+稀有发现+地点进度里程碑（幂等requestId）
         if (requestId && c.processedRequests[requestId]) {
-          const r = idempotent(c, requestId, () => ({}));
+          const r = idempotent(c, actionRequestKey, () => ({}));
           return send(ctx, 200, { ...r, character: pubChar(c), worldTick: db.world.tick });
         }
-        const result = idempotent(c, requestId, () => {
+        const result = idempotent(c, actionRequestKey, () => {
           const place = c.location, drop = EXPLORE_DROP[place];
           const daily = dailyOf(c);
           const todayBefore = daily.explores[place] || 0;
@@ -3920,7 +3936,7 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
         if (action === 'buy' && qualityPill && qualityPill.quality !== '凡品')
           return send(ctx, 400, { error: '集市只售凡品丹，上品/极品丹可卖出（卖价×1.5/×2）或寄售' });
         const q = Math.max(1, qty || 1);
-        const result = idempotent(c, requestId, () => {
+        const result = idempotent(c, actionRequestKey, () => {
           const basePrice = marketPrice(baseItem), m = db.world.market[baseItem];
           const discount = action === 'buy' ? repLevel(c.reputation['白石商队'].score).discount : 0;
           const price = Math.max(1, Math.ceil(basePrice * (1 - discount / 100)));
@@ -3965,7 +3981,7 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
         save(); return send(ctx, 200, { ...result, character: pubChar(c), worldTick: db.world.tick });
       }
       if (action === 'exchange') { // 铜钱↔下品灵石 100→1 / 1→90
-        const result = idempotent(c, requestId, () => {
+        const result = idempotent(c, actionRequestKey, () => {
           if (item === 'copperToStone') {
             if (c.copper < 100) return { error: '铜钱不足100' };
             addCopper(c, -100, '兑换灵石'); c.spiritStones += 1;
@@ -4238,11 +4254,11 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
         return send(ctx, 200, { ok: true, battle: battleView(c.battle), character: pubChar(c) });
       }
       if (op === 'start') {
-        if (requestId && c.processedRequests[requestId]) { const r = idempotent(c, requestId, () => ({})); return send(ctx, 200, { ...r, character: pubChar(c) }); }
+        if (requestId && c.processedRequests[requestId]) { const r = idempotent(c, actionRequestKey, () => ({})); return send(ctx, 200, { ...r, character: pubChar(c) }); }
         if (c.battle) return send(ctx, 400, { error: '网格战斗进行中，先完成或撤退', battle: battleView(c.battle) });
         if (c.tribulation) return send(ctx, 400, { error: '渡劫进行中，不能战斗' });
         if (c.personalTick < c.injuredUntil) return send(ctx, 400, { error: '重伤调息中，不能战斗' });
-        const result = idempotent(c, requestId, () => {
+        const result = idempotent(c, actionRequestKey, () => {
           c.battle = newGridBattle(c, tier);
           return { ok: true, battle: battleView(c.battle) };
         });
@@ -4250,7 +4266,7 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
       }
       if (op === 'act') {
         const b = c.battle;
-        if (requestId && c.processedRequests[requestId]) { const r = idempotent(c, requestId, () => ({})); return send(ctx, 200, { ...r, character: pubChar(c) }); }
+        if (requestId && c.processedRequests[requestId]) { const r = idempotent(c, actionRequestKey, () => ({})); return send(ctx, 200, { ...r, character: pubChar(c) }); }
         if (!b) return send(ctx, 400, { error: '无进行中的网格战斗，先op=start' });
         if (turn !== undefined && turn !== b.turn) // 回合防重复提交
           return send(ctx, 409, { error: `战斗回合不匹配（当前第${b.turn}回合）`, battle: battleView(b) });
@@ -4295,7 +4311,7 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
           pillDef = { itemName, mult: qp.mult, quality: qp.quality };
         }
         // —— 结算一回合：移动→玩家行动→中毒→妖兽AI→胜负/撤退/回合上限 ——
-        const result = idempotent(c, requestId, () => {
+        const result = idempotent(c, actionRequestKey, () => {
           const beastDef = BEASTS[b.place];
           let outcome = null, settle = null, retreat = null;
           const moved = manhattan(dest, b.player);
@@ -4523,7 +4539,7 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
         if (!lib) return send(ctx, 400, { error: '藏经阁无此典籍', ...sectView() });
         if (sectRankIndex(c.sect.rank) < sectRankIndex(lib.rank))
           return send(ctx, 400, { error: `《${lib.name}》须${lib.rank}以上方可研习（现${c.sect.rank}）`, ...sectView() });
-        const result = idempotent(c, requestId, () => {
+        const result = idempotent(c, actionRequestKey, () => {
           if (c.sect.libraryStudied.includes(lib.id) || (lib.technique && c.techniques.includes(lib.technique))) return { error: '已研习此典籍' };
           if (c.sect.contribution < lib.cost) return { error: `贡献不足，须${lib.cost}` };
           c.sect.contribution -= lib.cost;
@@ -4552,7 +4568,7 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
         if (!c.sect.member) return send(ctx, 400, { error: '非宗门弟子' });
         const e = SECT_EXCHANGE.find(x => x.id === exchangeId);
         if (!e) return send(ctx, 400, { error: '无此兑换' });
-        const result = idempotent(c, requestId, () => {
+        const result = idempotent(c, actionRequestKey, () => {
           const discount = repLevel(c.reputation['栖霞门'].score).discount;
           const cost = Math.ceil(e.cost * (1 - discount / 100));
           if (c.sect.contribution < cost) return { error: '贡献不足' };
@@ -4631,7 +4647,7 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
         if (!c.recipes.includes(recipe)) return send(ctx, 400, { error: `未习得${recipe}（来源：${r.source}）` });
         for (const [m, q] of Object.entries(r.mats)) if ((c.inventory[m] || 0) < q) return send(ctx, 400, { error: `材料不足：${m}×${q}` });
         const researchLevel = c.recipeResearch[recipe]?.level || 0;
-        const result = idempotent(c, requestId, () => {
+        const result = idempotent(c, actionRequestKey, () => {
           const rate = Math.min(95, r.rate + (prodLevel(c.production.alchemyXp) - 1) * 2 + researchLevel * 3);
           const roll = roll100(); advance(c, 8);
           if (roll <= rate) {
@@ -4659,7 +4675,7 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
         if (c.equipment[r.equipment]) return send(ctx, 400, { error: '已持有此装备' });
         for (const [m, q] of Object.entries(r.mats)) if ((c.inventory[m] || 0) < q) return send(ctx, 400, { error: `材料不足：${m}×${q}` });
         const researchLevel = c.recipeResearch[recipe]?.level || 0;
-        const result = idempotent(c, requestId, () => {
+        const result = idempotent(c, actionRequestKey, () => {
           const rate = Math.min(98, r.rate + (prodLevel(c.production.smithXp) - 1) * 2 + researchLevel * 3);
           const roll = roll100(); advance(c, 12);
           if (roll <= rate) {
@@ -4690,7 +4706,7 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
         if (eq.enhance >= 5) return send(ctx, 400, { error: '已强化至+5上限' });
         const mats = { '铁矿': 1, '青石片': 1 };
         for (const [m, q] of Object.entries(mats)) if ((c.inventory[m] || 0) < q) return send(ctx, 400, { error: `强化材料不足：${m}×${q}` });
-        const result = idempotent(c, requestId, () => {
+        const result = idempotent(c, actionRequestKey, () => {
           const rate = 90 - eq.enhance * 12, roll = roll100();
           for (const [m, q] of Object.entries(mats)) addItem(c, m, -q, `强化${EQUIPMENT[equipmentId].name}`);
           advance(c, 6);
@@ -4728,7 +4744,7 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
         const cur = c.recipeResearch[recipe] || { level: 0, points: 0 };
         if (cur.level >= RESEARCH.maxLevel) return send(ctx, 400, { error: `${recipe}已研究至${RESEARCH.maxLevel}级上限`, research: cur });
         const cost = RESEARCH.baseCopper * (cur.level + 1);
-        const result = idempotent(c, requestId, () => {
+        const result = idempotent(c, actionRequestKey, () => {
           if (c.copper < cost) return { error: `研究费用不足，须铜钱${cost}` };
           addCopper(c, -cost, `配方研究《${recipe}》`);
           advance(c, RESEARCH.ticks);
@@ -4754,7 +4770,7 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
       if (!def) return send(ctx, 400, { error: '无此装备' });
       if (op === 'buy') {
         if (c.equipment[equipmentId] && !(requestId && c.processedRequests[requestId])) return send(ctx, 400, { error: '已持有此装备' });
-        const result = idempotent(c, requestId, () => {
+        const result = idempotent(c, actionRequestKey, () => {
           const discount = repLevel(c.reputation['白石商队'].score).discount;
           const price = Math.ceil(def.price * (1 - discount / 100));
           if (c.copper < price) return { error: `铜钱不足，须${price}文` };
@@ -4794,7 +4810,7 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
         a.state = 'stored';
       } else if (op === 'repair') {
         if (a.durability >= a.maxDurability) return send(ctx, 400, { error: '耐久已满，无须修复' });
-        const result = idempotent(c, requestId, () => {
+        const result = idempotent(c, actionRequestKey, () => {
           if ((c.inventory['青石片'] || 0) < 2) return { error: '修复材料不足：青石片×2' };
           if (c.copper < 30) return { error: '修复费用不足：铜钱30' };
           addItem(c, '青石片', -2, '修复青冥照水镜'); addCopper(c, -30, '修复青冥照水镜');
@@ -4806,7 +4822,7 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
         save(); return send(ctx, 200, { ...result, artifact: a, artifactDef: ARTIFACT_DEF, character: pubChar(c) });
       } else if (op === 'advance') {
         if (a.level >= 2) return send(ctx, 400, { error: '已进阶至二阶（本轮上限）' });
-        const result = idempotent(c, requestId, () => {
+        const result = idempotent(c, actionRequestKey, () => {
           if ((c.inventory['妖兽内丹'] || 0) < 1) return { error: '进阶材料不足：妖兽内丹×1' };
           if (c.spiritStones < 2) return { error: '进阶材料不足：下品灵石×2' };
           addItem(c, '妖兽内丹', -1, '青冥照水镜进阶'); c.spiritStones -= 2;
@@ -4975,7 +4991,7 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
         const unitCap = qp ? Math.max(1, Math.floor(marketPrice(qp.base) * qp.mult))
           : MARKET_BASE[item] ? marketPrice(item) : 20; // 标价封顶防无限铜钱（单价≤集市当日价）
         if (p > unitCap * q) return send(ctx, 400, { error: `寄售标价过高：单价上限${unitCap}文（集市当日价${qp && qp.quality !== '凡品' ? '×药力倍率' : ''}），总价上限${unitCap * q}文`, unitCap });
-        const result = idempotent(c, requestId, () => {
+        const result = idempotent(c, actionRequestKey, () => {
           if ((c.inventory[item] || 0) < q) return { error: `背包${item}不足${q}` };
           addItem(c, item, -q, `寄售上架${item}×${q}（标价${p}文）`);
           const con = { id: uuid(), characterId: c.id, characterName: c.name, item, qty: q, price: p,
@@ -4994,9 +5010,9 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
         const con = db.world.consignments.find(x => x.id === consignmentId);
         if (!con) return send(ctx, 400, { error: '无此寄售单' });
         if (con.characterId !== c.id) return send(ctx, 403, { error: '无权操作他人寄售单' });
-        if (requestId && c.processedRequests[requestId]) { const r = idempotent(c, requestId, () => ({})); return send(ctx, 200, { ...r, character: pubChar(c) }); }
+        if (requestId && c.processedRequests[requestId]) { const r = idempotent(c, actionRequestKey, () => ({})); return send(ctx, 200, { ...r, character: pubChar(c) }); }
         if (con.status !== 'listed') return send(ctx, 400, { error: `寄售单状态为${con.status}，不能${op === 'recycle' ? '回收' : '撤回'}` });
-        const result = idempotent(c, requestId, () => {
+        const result = idempotent(c, actionRequestKey, () => {
           if (con.status !== 'listed') return { error: '寄售单已结算' };
           if (op === 'recycle') {
             con.status = 'recycled'; con.soldTick = db.world.tick;
@@ -5039,7 +5055,7 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
       if (op === 'bid') {
         if (lot.ended) return send(ctx, 400, { error: '本期拍卖已结束，请claim领货或等下一期', lot });
         const amt = Math.floor(amount || 0);
-        const result = idempotent(c, requestId, () => {
+        const result = idempotent(c, actionRequestKey, () => {
           if (amt <= st.currentPrice) return { error: `出价须高于当前价${st.currentPrice}文` };
           if (c.copper < amt) return { error: `铜钱不足，出价${amt}文须备足铜钱（出价不预扣，落槌付款）` };
           st.bids.push({ bidder: c.id, bidderName: c.name, amount: amt, tick: db.world.tick });
@@ -5065,7 +5081,7 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
         if (st.claimed) return send(ctx, 400, { error: '拍品已领取' });
         if (st.leader !== c.id)
           return send(ctx, 403, { error: '你不是最高出价者，拍品归NPC竞价者（未付分文）', text_id: 'econ_auction_lose', text: textRef('econ_auction_lose'), lot });
-        const result = idempotent(c, requestId, () => {
+        const result = idempotent(c, actionRequestKey, () => {
           if (st.claimed) return { error: '拍品已领取' };
           if (c.copper < st.currentPrice) return { error: `铜钱不足，落槌价${st.currentPrice}文` };
           addCopper(c, -st.currentPrice, `拍卖得标《${lot.name}》`);
