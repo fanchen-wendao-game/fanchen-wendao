@@ -3847,7 +3847,7 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
         save(); return send(ctx, 200, { ...result, character: pubChar(c), worldTick: db.world.tick });
       }
       if (action === 'explore') { // v2.1：当日衰减曲线+见闻轮换去重+稀有发现+地点进度里程碑（幂等requestId）
-        if (requestId && c.processedRequests[requestId]) {
+        if (actionRequestKey && c.processedRequests[actionRequestKey]) {
           const r = idempotent(c, actionRequestKey, () => ({}));
           return send(ctx, 200, { ...r, character: pubChar(c), worldTick: db.world.tick });
         }
