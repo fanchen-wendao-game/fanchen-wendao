@@ -272,7 +272,7 @@ test("same explore requestId returns the original result without applying reward
   assert.notEqual(before.stage, "childhood", "character must finish childhood before exploring");
   const exploreBody = { characterId, action: "explore", requestId: "explore-once-001" };
   const first = await call("POST", "/action", exploreBody, token);
-  assert.equal(first.status, 200);
+  assert.equal(first.status, 200, JSON.stringify(first.body));
   const afterFirst = structuredClone(snapshot.state.characters[characterId]);
   const second = await call("POST", "/action", exploreBody, token);
   assert.equal(second.status, 200);
