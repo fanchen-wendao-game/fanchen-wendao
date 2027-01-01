@@ -1332,6 +1332,7 @@ async function startTravel(taskId) {
   try {
     if (token && characterId) {
       const res = await api('/story/travel', { characterId, op:'start', task_id: taskId, travel_id: requestTravelId,
+        requestId: 'travel_start_' + requestTravelId,
         x: player.x, z: player.z, place_id: SCENE.place_id, path_length: Math.round(route.length) });
       if (travelId !== requestTravelId) return;
       if (!res.j?.ok) {
@@ -1460,6 +1461,7 @@ async function onArriveCheck() {
     if (token && currentCharacterId) {
       const r = await api('/story/travel', { characterId: currentCharacterId, op:'arrive',
         travel_id: currentTravelId, task_id: task.task_id,
+        requestId: 'travel_arrive_' + currentTravelId,
         x: +player.x.toFixed(2), z: +player.z.toFixed(2), place_id: SCENE.place_id });
       // 忽略切换角色/重新赶路后才返回的旧响应。
       if (travelId !== currentTravelId || characterId !== currentCharacterId) return;
