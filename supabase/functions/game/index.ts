@@ -3793,7 +3793,7 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
       // 防止客户端超时重试把同一招重复执行。仅保留最近300条，避免存档无限增长。
       if (requestId && ['start','act'].includes(op)) {
         // 同样保存独立快照，避免战斗对象后续变化污染已确认的幂等响应。
-        c.processedRequests[requestId] = structuredClone(result);
+        c.processedRequests[battleRequestKey] = structuredClone(result);
         const ids = Object.keys(c.processedRequests);
         if (ids.length > 300) for (const id of ids.slice(0, ids.length - 300)) delete c.processedRequests[id];
       }
