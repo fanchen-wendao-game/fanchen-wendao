@@ -1,0 +1,27 @@
+name: Game Edge Persistence Tests
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "supabase/functions/game/**"
+  pull_request:
+    paths:
+      - "supabase/functions/game/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  persistence-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup Deno
+        uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - name: Run edge persistence failure-injection tests
+        run: deno test --fail-fast supabase/functions/game/index_test.ts
