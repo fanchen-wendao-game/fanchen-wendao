@@ -4726,6 +4726,9 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
         save(); return send(ctx, 200, { ...result, character: pubChar(c), worldTick: db.world.tick });
       }
       if (op === 'usePill') {
+        const pillRequestKey = requestId ? `production:usePill:${String(requestId).slice(0, 120)}` : null;
+        if (pillRequestKey && c.processedRequests[pillRequestKey])
+          return send(ctx, 200, { ...structuredClone(c.processedRequests[pillRequestKey]), duplicate: true, character: pubChar(c) });
         const { item } = await Promise.resolve({ item: recipe });
         const m = String(item || '').match(/^(回气丹|凝神丹|培元丹)(?:（(上品|极品)）)?$/);
         if (!m) return send(ctx, 400, { error: '无此丹药' });
@@ -4742,9 +4745,15 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
           c.cultivation = Math.max(c.cultivation, Math.min(cultCap(c), c.cultivation + gain)); effect = `修为+${gain}${quality === '极品' ? '（含极品额外+20）' : ''}`;
           if (c.unlockedRealm === 0 && c.cultivation >= REALM_GATES[0]) c.unlockedRealm = 1;
         }
-        advance(c, 1); save();
-        return send(ctx, 200, { ok: true, item, quality, mult, effect,
-          qualityEffect: { ...PILL_QUALITY[quality], text: textRef(PILL_QUALITY[quality].text_id) }, character: pubChar(c) });
+        advance(c, 1);
+        const result = { ok: true, item, quality, mult, effect,
+          qualityEffect: { ...PILL_QUALITY[quality], text: textRef(PILL_QUALITY[quality].text_id) } };
+        if (pillRequestKey) {
+          c.processedRequests[pillRequestKey] = structuredClone(result);
+          const ids = Object.keys(c.processedRequests);
+          if (ids.length > 300) for (const id of ids.slice(0, ids.length - 300)) delete c.processedRequests[id];
+        }
+        save(); return send(ctx, 200, { ...result, character: pubChar(c) });
       }
       if (op === 'research') { // 配方研究：丹方/图纸精进，独立判定无保底，幂等
         const isAlchemy = !!ALCHEMY[recipe], isCraft = !!CRAFTS[recipe];
