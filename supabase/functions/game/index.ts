@@ -3473,9 +3473,12 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
       save(); send(ctx, 200, { ok: true, story: storyView(c) });
     },
     'POST /story/travel': async (ctx) => {
-      const { characterId, op, task_id, travel_id, x, z, place_id, path_length } = ctx.body;
+      const { characterId, op, task_id, travel_id, x, z, place_id, path_length, requestId } = ctx.body;
       const c = getOwned(ctx, characterId); if (!c) return;
       if (!requireFormal(c, ctx)) return;
+      const requestKey = requestId ? `story-travel:${String(requestId).slice(0, 120)}` : null;
+      if (requestKey && c.processedRequests?.[requestKey])
+        return send(ctx, 200, { ...structuredClone(c.processedRequests[requestKey]), duplicate: true });
       const s = ensureStory(c); evaluateCauses(c);
       const log = (state, note) => s.travelLog.push({ tick: db.world.tick, state, task_id: task_id || s.travel?.task_id, note });
       if (op === 'start' || op === 'replan') {
@@ -3513,7 +3516,13 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
         advance(c, Math.max(1, Math.min(12, Math.round((s.travel.path_length || dist) / 25))));
         evaluateCauses(c);
       } else return send(ctx, 400, { error: 'op不合法' });
-      save(); send(ctx, 200, { ok: true, travel: s.travel, story: storyView(c) });
+      const response = { ok: true, travel: s.travel, story: storyView(c) };
+      if (requestKey) {
+        c.processedRequests[requestKey] = structuredClone(response);
+        const ids = Object.keys(c.processedRequests);
+        if (ids.length > 300) for (const id of ids.slice(0, ids.length - 300)) delete c.processedRequests[id];
+      }
+      save(); send(ctx, 200, response);
     },
     'POST /story/event': async (ctx) => { // 途中事件检查点：逐次独立2%，无保底
       const { characterId, travel_id, checkpoint_index, x, z, place_id, op, choice_id, requestId } = ctx.body;
@@ -3521,8 +3530,9 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
       if (!requireFormal(c, ctx)) return;
       const s = ensureStory(c);
       if (op === 'resolve') {
-        if (requestId && c.processedRequests[requestId])
-          return send(ctx, 200, { ok: true, duplicate: true, ...c.processedRequests[requestId], story: storyView(c) });
+        const eventRequestKey = requestId ? `story-event:${String(requestId).slice(0, 120)}` : null;
+        if (eventRequestKey && c.processedRequests[eventRequestKey])
+          return send(ctx, 200, { ...structuredClone(c.processedRequests[eventRequestKey]), duplicate: true, story: storyView(c) });
         const p = s.pendingRoadEvent;
         if (!p) return send(ctx, 400, { error: '没有待处理的途中事件' });
         const def = ROAD_EVENTS.find(e => e.event_id === p.event_id);
@@ -3534,7 +3544,12 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
         s.eventLedger.push(entry); s.pendingRoadEvent = null;
         if (s.travel) s.travel.state = 'PAUSED';
         const result = { ok: true, result_text: ch.result_text, applied, canResume: !!s.travel };
-        if (requestId) c.processedRequests[requestId] = result;
+        if (requestId) {
+          const key = `story-event:${String(requestId).slice(0, 120)}`;
+          c.processedRequests[key] = structuredClone(result);
+          const ids = Object.keys(c.processedRequests);
+          if (ids.length > 300) for (const id of ids.slice(0, ids.length - 300)) delete c.processedRequests[id];
+        }
         save(); return send(ctx, 200, { ...result, story: storyView(c) });
       }
       // checkpoint
@@ -3566,8 +3581,9 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
       const c = getOwned(ctx, characterId); if (!c) return;
       if (!requireFormal(c, ctx)) return;
       const s = ensureStory(c); evaluateCauses(c);
-      if (requestId && c.processedRequests[requestId])
-        return send(ctx, 200, { ok: true, duplicate: true, ...c.processedRequests[requestId], story: storyView(c) });
+      const interactRequestKey = requestId ? `story-interact:${String(requestId).slice(0, 120)}` : null;
+      if (interactRequestKey && c.processedRequests[interactRequestKey])
+        return send(ctx, 200, { ...structuredClone(c.processedRequests[interactRequestKey]), duplicate: true, story: storyView(c) });
       const def = STORY_TASK_BY_ID[task_id]; if (!def) return send(ctx, 404, { error: '无此任务' });
       const target = def.objectives[s.tasks[task_id].objective_index].target;
       const dist = Math.hypot((x ?? 1e9) - target.x, (z ?? 1e9) - target.z);
@@ -3640,7 +3656,11 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
         if (s.travel?.task_id === task_id) s.travel = null;
         result = { ok: true, immediate_text: note || `《${def.title}》已了结。`, reward, applied };
       }
-      if (requestId) c.processedRequests[requestId] = result;
+      if (interactRequestKey) {
+        c.processedRequests[interactRequestKey] = structuredClone(result);
+        const ids = Object.keys(c.processedRequests);
+        if (ids.length > 300) for (const id of ids.slice(0, ids.length - 300)) delete c.processedRequests[id];
+      }
       save(); send(ctx, 200, { ...result, story: storyView(c), character: pubChar(c) });
     },
     // ---- 第四步妖兽生态/3D战斗接口（服务端权威，账号隔离）----
