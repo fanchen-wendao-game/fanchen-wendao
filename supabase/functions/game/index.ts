@@ -3390,7 +3390,13 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
       c.childhoodStep += 1;
       if (c.childhoodStep >= scenes.length) { c.stage = 'formal'; logEvent(`${c.name} 年满${c.startAge}岁，正式踏入南境`); }
       const response = { ok: true, text_id: outcome.text_id, version: outcome.version, outcome, close, character: pubChar(c) };
-      if (requestKey) c.processedRequests[requestKey] = response;
+      if (requestKey) {
+        // 先克隆再写入缓存：pubChar 包含 processedRequests；直接缓存 response 会形成循环引用，
+        // 随后的 JSON 响应序列化会失败并返回 500。缓存快照也限制在最近300条。
+        c.processedRequests[requestKey] = structuredClone(response);
+        const ids = Object.keys(c.processedRequests);
+        if (ids.length > 300) for (const id of ids.slice(0, ids.length - 300)) delete c.processedRequests[id];
+      }
       save(); send(ctx, 200, response);
     },
     'GET /world': async (ctx) => {
