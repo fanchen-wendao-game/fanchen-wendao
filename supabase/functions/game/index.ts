@@ -5212,10 +5212,16 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
     if (requestKey && ctx.reply && ctx.reply.status >= 200 && ctx.reply.status < 300) {
       const cachedResponse = structuredClone(ctx.reply.body || {});
       if (cachedResponse.character?.processedRequests) cachedResponse.character.processedRequests = {};
-      requestCharacter.processedRequests[requestKey] = cachedResponse;
-      const ids = Object.keys(requestCharacter.processedRequests);
-      if (ids.length > 300) for (const id of ids.slice(0, ids.length - 300)) delete requestCharacter.processedRequests[id];
-      save();
+      // /restore 会替换 db.characters[characterId] 对象；必须重新取当前对象，
+      // 否则缓存写入旧引用，恢复请求重放时会再次创建备份。
+      const cacheCharacter = db.characters[ctx.body.characterId];
+      if (cacheCharacter && cacheCharacter.account === requestAccount) {
+        cacheCharacter.processedRequests ||= {};
+        cacheCharacter.processedRequests[requestKey] = cachedResponse;
+        const ids = Object.keys(cacheCharacter.processedRequests);
+        if (ids.length > 300) for (const id of ids.slice(0, ids.length - 300)) delete cacheCharacter.processedRequests[id];
+        save();
+      }
     }
     return ctx.reply || { status: 500, body: { error: '无响应' } };
   }
