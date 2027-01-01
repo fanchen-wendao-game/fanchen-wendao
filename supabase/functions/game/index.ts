@@ -5237,7 +5237,7 @@ function validateRequestBody(body) {
   return null;
 }
 
-function createEdgeHandler({ env, fetchImpl = globalThis.fetch, platform = webcryptoPlatform, rateLimit, now = Date.now }) {
+export function createEdgeHandler({ env, fetchImpl = globalThis.fetch, platform = webcryptoPlatform, rateLimit, now = Date.now }) {
   const baseUrl = String(env.SUPABASE_URL || '').replace(/\/+$/, '');
   const serviceKey = env.SUPABASE_SERVICE_ROLE_KEY || '';
   const limits = { ...RATE_LIMITS, ...(rateLimit || {}) };
@@ -5436,34 +5436,33 @@ function stripFunctionPrefix(pathname) {
   return rest === '' ? '/' : rest;
 }
 
-// ===== game/index.ts（Deno 入口）=====
-const handleEdge = createEdgeHandler({
-  env: {
-    SUPABASE_URL: Deno.env.get("SUPABASE_URL") ?? "",
-    SUPABASE_SERVICE_ROLE_KEY: Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "",
-  },
-});
+// Deno 入口仅在直接部署/运行该文件时启动；被测试模块导入时不启动监听器。
+if (import.meta.main) {
+  const handleEdge = createEdgeHandler({
+    env: {
+      SUPABASE_URL: Deno.env.get("SUPABASE_URL") ?? "",
+      SUPABASE_SERVICE_ROLE_KEY: Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "",
+    },
+  });
 
-Deno.serve(async (req) => {
-  const url = new URL(req.url);
-  let rawBody;
-  if (req.method === "POST") {
-    rawBody = await req.text();
-  }
-  const headers = {};
-  req.headers.forEach((v, k) => { headers[k.toLowerCase()] = v; });
-  // 限流按真实客户端 IP：透传 x-forwarded-for（平台注入），缺失时回退 cf-connecting-ip
-  const forwardedFor = req.headers.get("x-forwarded-for");
-  if (forwardedFor) headers["x-forwarded-for"] = forwardedFor;
-  const { status, body: respBody, headers: respHeaders } = await handleEdge({
-    method: req.method,
-    pathname: stripFunctionPrefix(url.pathname),
-    query: url.searchParams,
-    headers,
-    rawBody,
+  Deno.serve(async (req) => {
+    const url = new URL(req.url);
+    let rawBody;
+    if (req.method === "POST") rawBody = await req.text();
+    const headers = {};
+    req.headers.forEach((v, k) => { headers[k.toLowerCase()] = v; });
+    const forwardedFor = req.headers.get("x-forwarded-for");
+    if (forwardedFor) headers["x-forwarded-for"] = forwardedFor;
+    const { status, body: respBody, headers: respHeaders } = await handleEdge({
+      method: req.method,
+      pathname: stripFunctionPrefix(url.pathname),
+      query: url.searchParams,
+      headers,
+      rawBody,
+    });
+    return new Response(respBody === null ? null : JSON.stringify(respBody), {
+      status,
+      headers: { "Content-Type": "application/json; charset=utf-8", ...respHeaders },
+    });
   });
-  return new Response(respBody === null ? null : JSON.stringify(respBody), {
-    status,
-    headers: { "Content-Type": "application/json; charset=utf-8", ...respHeaders },
-  });
-});
+}
