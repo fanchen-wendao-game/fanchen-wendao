@@ -199,3 +199,83 @@ test("unrecovered pending mirrors block subsequent game mutations", async () => 
   assert.ok(!snapshot?.state?.accounts?.["must-not-be-created"], "blocked request must not mutate game state");
   assert.equal(accountMirrorAttempts, 2, "each request should attempt recovery before game logic");
 });
+
+test("same explore requestId returns the original result without applying rewards twice", async () => {
+  let snapshot = null;
+  const mirrors = new Map();
+  const fetchImpl = async (input, init = {}) => {
+    const url = new URL(String(input));
+    const table = url.pathname.split("/").pop();
+    const method = init.method || "GET";
+    const payload = init.body ? JSON.parse(String(init.body)) : null;
+
+    if (table === "game_state" && method === "GET")
+      return new Response(JSON.stringify(snapshot ? [snapshot] : []), { status: 200 });
+    if (table === "game_state" && method === "POST") {
+      if (snapshot) return new Response("duplicate key", { status: 409 });
+      snapshot = payload[0];
+      return new Response(JSON.stringify([snapshot]), { status: 201 });
+    }
+    if (table === "game_state" && method === "PATCH") {
+      if (!snapshot) return new Response("[]", { status: 200 });
+      const params = new URLSearchParams(url.search);
+      const version = Number(params.get("state->>_version")?.replace("eq.", ""));
+      const tick = Number(params.get("world_tick")?.replace("eq.", ""));
+      const pending = params.get("state->>_mirror_pending") === "eq.true";
+      if (snapshot.world_tick !== tick || snapshot.state._version !== version ||
+          (pending && snapshot.state._mirror_pending !== true))
+        return new Response("[]", { status: 200 });
+      snapshot = { ...snapshot, state: payload.state };
+      return new Response(JSON.stringify([snapshot]), { status: 200 });
+    }
+    if (["world_state", "market_items", "accounts", "characters"].includes(table) && method === "POST") {
+      const rows = mirrors.get(table) || [];
+      const key = table === "accounts" ? "username_key" : table === "characters" ? "id" : table === "world_state" ? "id" : "item_name";
+      for (const row of payload || []) {
+        const idx = rows.findIndex(existing => existing[key] === row[key]);
+        if (idx >= 0) rows[idx] = row; else rows.push(row);
+      }
+      mirrors.set(table, rows);
+      return new Response("", { status: 201 });
+    }
+    return new Response("unexpected mock request", { status: 500 });
+  };
+
+  const handler = createEdgeHandler({
+    env: { SUPABASE_URL: "https://mock.supabase.co", SUPABASE_SERVICE_ROLE_KEY: "service_role_test" },
+    fetchImpl,
+    rateLimit: { generalPerMinute: 1000, authPerMinute: 1000 },
+  });
+  const call = async (method, pathname, body = {}, token = null) => {
+    const result = await handler({
+      method, pathname, headers: { "x-forwarded-for": "127.0.0.1", ...(token ? { authorization: `Bearer ${token}` } : {}) },
+      body,
+    });
+    return result;
+  };
+
+  const registered = await call("POST", "/register", { username: "explore-idem-test", password: "test-password-123" });
+  assert.equal(registered.status, 201);
+  const loggedIn = await call("POST", "/login", { username: "explore-idem-test", password: "test-password-123" });
+  assert.equal(loggedIn.status, 200);
+  const token = loggedIn.body.token;
+  const created = await call("POST", "/character", { name: "幂等测试角色", origin: "origin_mountain_orphan" }, token);
+  assert.equal(created.status, 201);
+  const characterId = created.body.character.id;
+
+  for (let step = 0; step < 3; step++) {
+    const childhood = await call("POST", "/childhood", { characterId, option: 0, requestId: `childhood-step-${step}` }, token);
+    assert.equal(childhood.status, 200, `childhood step ${step} should complete`);
+  }
+
+  const before = snapshot.state.characters[characterId];
+  assert.notEqual(before.stage, "childhood", "character must finish childhood before exploring");
+  const exploreBody = { characterId, action: "explore", requestId: "explore-once-001" };
+  const first = await call("POST", "/action", exploreBody, token);
+  assert.equal(first.status, 200);
+  const afterFirst = structuredClone(snapshot.state.characters[characterId]);
+  const second = await call("POST", "/action", exploreBody, token);
+  assert.equal(second.status, 200);
+  assert.equal(second.body.duplicate, true, "retry should be identified as duplicate");
+  assert.deepEqual(snapshot.state.characters[characterId], afterFirst, "retry must not mutate character state or grant another reward");
+});
