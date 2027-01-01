@@ -5188,7 +5188,14 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
       '/position': ['__single__'],
       '/ecology/action': ['__single__'],
       '/equipment': ['equip', 'unequip'],
-      '/artifact': ['bind', 'summon', 'store']
+      '/artifact': ['bind', 'summon', 'store'],
+      '/sect': ['join', 'task', 'chain', 'promote', 'library', 'sectEvent', 'exchange', 'exit'],
+      '/market': ['consign', 'recycle', 'cancel'],
+      '/auction': ['claim', 'bid'],
+      '/save': ['__single__'],
+      '/restore': ['__single__'],
+      '/story/event': ['resolve'],
+      '/story/interact': ['__single__']
     };
     const allowedOps = method === 'POST' ? requestOps[pathname] : null;
     const requestId = typeof ctx.body.requestId === 'string' ? ctx.body.requestId.slice(0, 120) : '';
