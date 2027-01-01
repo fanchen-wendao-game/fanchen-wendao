@@ -5172,7 +5172,43 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
     const fn = routes[`${method} ${pathname}`];
     if (!fn) return { status: 404, body: { error: '无此接口' } };
     const ctx = { headers: headers || {}, query: query || new URLSearchParams(), body: bodyObj || {}, reply: null };
+    // 统一补齐尚未单独实现幂等的关键写接口。仅对显式 requestId 生效；
+    // key按路由隔离，缓存响应剥离角色内部processedRequests，避免循环引用。
+    const requestOps = {
+      '/story/task': ['accept', 'abandon'],
+      '/travel': ['__single__'],
+      '/breakthrough': ['__single__'],
+      '/tribulation': ['start', 'respond'],
+      '/quest': ['accept', 'refuse', 'abandon', 'complete'],
+      '/technique': ['study'],
+      '/dialogue': ['__single__'],
+      '/location-event': ['trigger', 'choose'],
+      '/die': ['__single__'],
+      '/reincarnate': ['__single__'],
+      '/position': ['__single__'],
+      '/ecology/action': ['__single__'],
+      '/equipment': ['equip', 'unequip'],
+      '/artifact': ['bind', 'summon', 'store']
+    };
+    const allowedOps = method === 'POST' ? requestOps[pathname] : null;
+    const requestId = typeof ctx.body.requestId === 'string' ? ctx.body.requestId.slice(0, 120) : '';
+    const opAllowed = allowedOps && (allowedOps.includes('__single__') || allowedOps.includes(ctx.body.op));
+    const requestAccount = requestId && opAllowed ? auth(ctx) : null;
+    const requestCharacter = requestAccount && ctx.body.characterId ? db.characters[ctx.body.characterId] : null;
+    const requestKey = requestCharacter && requestCharacter.account === requestAccount
+      ? `http:${pathname}:${ctx.body.op || 'single'}:${requestId}` : null;
+    if (requestKey && requestCharacter.processedRequests?.[requestKey]) {
+      return { status: 200, body: { ...structuredClone(requestCharacter.processedRequests[requestKey]), duplicate: true } };
+    }
     try { await fn(ctx); } catch (e) { return { status: 500, body: { error: String(e.message || e) } }; }
+    if (requestKey && ctx.reply && ctx.reply.status >= 200 && ctx.reply.status < 300) {
+      const cachedResponse = structuredClone(ctx.reply.body || {});
+      if (cachedResponse.character?.processedRequests) cachedResponse.character.processedRequests = {};
+      requestCharacter.processedRequests[requestKey] = cachedResponse;
+      const ids = Object.keys(requestCharacter.processedRequests);
+      if (ids.length > 300) for (const id of ids.slice(0, ids.length - 300)) delete requestCharacter.processedRequests[id];
+      save();
+    }
     return ctx.reply || { status: 500, body: { error: '无响应' } };
   }
   return { handle, get db() { return db; } };
