@@ -32,7 +32,7 @@ test("pending mirror recovery completes after a partial mirror write failure", a
           (wantsPending && snapshot.state._mirror_pending !== true)) {
         return new Response("[]", { status: 200 });
       }
-      snapshot = { ...snapshot, state: payload.state };
+      snapshot = { ...snapshot, ...(payload.world_tick !== undefined ? { world_tick: payload.world_tick } : {}), state: payload.state };
       return new Response(JSON.stringify([snapshot]), { status: 200 });
     }
 
@@ -108,7 +108,7 @@ test("concurrent first writes serialize through snapshot CAS without losing eith
       const pending = params.get("state->>_mirror_pending") === "eq.true";
       if (snapshot.world_tick !== tick || snapshot.state._version !== version ||
           (pending && snapshot.state._mirror_pending !== true)) return new Response("[]", { status: 200 });
-      snapshot = { ...snapshot, state: payload.state };
+      snapshot = { ...snapshot, ...(payload.world_tick !== undefined ? { world_tick: payload.world_tick } : {}), state: payload.state };
       return new Response(JSON.stringify([snapshot]), { status: 200 });
     }
     if (["world_state", "market_items", "accounts", "characters"].includes(table) && method === "POST") {
@@ -165,7 +165,7 @@ test("unrecovered pending mirrors block subsequent game mutations", async () => 
       if (snapshot.world_tick !== tick || snapshot.state._version !== version ||
           (pending && snapshot.state._mirror_pending !== true))
         return new Response("[]", { status: 200 });
-      snapshot = { ...snapshot, state: payload.state };
+      snapshot = { ...snapshot, ...(payload.world_tick !== undefined ? { world_tick: payload.world_tick } : {}), state: payload.state };
       return new Response(JSON.stringify([snapshot]), { status: 200 });
     }
     if (["world_state", "market_items", "accounts", "characters"].includes(table) && method === "POST") {
@@ -224,7 +224,7 @@ test("same childhood requestId replays a safe snapshot without repeating relatio
       if (snapshot.world_tick !== tick || snapshot.state._version !== version ||
           (pending && snapshot.state._mirror_pending !== true))
         return new Response("[]", { status: 200 });
-      snapshot = { ...snapshot, state: payload.state };
+      snapshot = { ...snapshot, ...(payload.world_tick !== undefined ? { world_tick: payload.world_tick } : {}), state: payload.state };
       return new Response(JSON.stringify([snapshot]), { status: 200 });
     }
     if (["world_state", "market_items", "accounts", "characters"].includes(table) && method === "POST") {
