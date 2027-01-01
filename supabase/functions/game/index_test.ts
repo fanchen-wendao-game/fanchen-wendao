@@ -298,4 +298,23 @@ test("same childhood requestId replays a safe snapshot without repeating relatio
   assert.notEqual(crossAccountReplay.body?.duplicate, true);
   assert.equal(snapshot.state.characters[characterId].location, afterTravel.location);
   assert.equal(snapshot.state.characters[characterId].personalTick, afterTravel.personalTick);
+
+  // 存档与恢复也是有副作用的写操作：重复请求不得重复创建存档/恢复前备份。
+  const saveBody = { characterId, name: "幂等测试存档", requestId: "same-save-request" };
+  const saveFirst = await call("POST", "/save", saveBody, token);
+  assert.equal(saveFirst.status, 201, JSON.stringify(saveFirst.body));
+  const savesAfterFirst = snapshot.state.characters[characterId].saves.length;
+  const saveReplay = await call("POST", "/save", saveBody, token);
+  assert.equal(saveReplay.status, 200);
+  assert.equal(saveReplay.body.duplicate, true);
+  assert.equal(snapshot.state.characters[characterId].saves.length, savesAfterFirst);
+
+  const restoreBody = { characterId, saveId: saveFirst.body.save.id, requestId: "same-restore-request" };
+  const restoreFirst = await call("POST", "/restore", restoreBody, token);
+  assert.equal(restoreFirst.status, 200, JSON.stringify(restoreFirst.body));
+  const savesAfterRestore = snapshot.state.characters[characterId].saves.length;
+  const restoreReplay = await call("POST", "/restore", restoreBody, token);
+  assert.equal(restoreReplay.status, 200);
+  assert.equal(restoreReplay.body.duplicate, true);
+  assert.equal(snapshot.state.characters[characterId].saves.length, savesAfterRestore);
 });
