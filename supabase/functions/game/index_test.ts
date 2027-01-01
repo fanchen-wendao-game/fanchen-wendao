@@ -1,15 +1,17 @@
+import test from "node:test";
+import assert from "node:assert/strict";
 import { createEdgeHandler } from "./index.ts";
 
-Deno.test("pending mirror recovery completes after a partial mirror write failure", async () => {
+test("pending mirror recovery completes after a partial mirror write failure", async () => {
   let snapshot = null;
   let failAccountsOnce = true;
-  const mirrors = new Map<string, unknown[]>();
+  const mirrors = new Map();
 
-  const fetchImpl = async (input: string | URL | Request, init?: RequestInit) => {
+  const fetchImpl = async (input, init = {}) => {
     const url = new URL(String(input));
-    const table = url.pathname.split("/").pop()!;
-    const method = init?.method || "GET";
-    const payload = init?.body ? JSON.parse(String(init.body)) : null;
+    const table = url.pathname.split("/").pop();
+    const method = init.method || "GET";
+    const payload = init.body ? JSON.parse(String(init.body)) : null;
 
     if (table === "game_state" && method === "GET") {
       return new Response(JSON.stringify(snapshot ? [snapshot] : []), { status: 200 });
@@ -22,10 +24,10 @@ Deno.test("pending mirror recovery completes after a partial mirror write failur
 
     if (table === "game_state" && method === "PATCH") {
       if (!snapshot) return new Response("[]", { status: 200 });
-      const query = url.search;
-      const expectedVersion = Number(new URLSearchParams(query).get("state->>_version")?.replace("eq.", ""));
-      const expectedTick = Number(new URLSearchParams(query).get("world_tick")?.replace("eq.", ""));
-      const wantsPending = query.includes("state->>_mirror_pending=eq.true");
+      const params = new URLSearchParams(url.search);
+      const expectedVersion = Number(params.get("state->>_version")?.replace("eq.", ""));
+      const expectedTick = Number(params.get("world_tick")?.replace("eq.", ""));
+      const wantsPending = params.get("state->>_mirror_pending") === "eq.true";
       if (snapshot.world_tick !== expectedTick || snapshot.state._version !== expectedVersion ||
           (wantsPending && snapshot.state._mirror_pending !== true)) {
         return new Response("[]", { status: 200 });
@@ -60,15 +62,14 @@ Deno.test("pending mirror recovery completes after a partial mirror write failur
   };
 
   const first = await handler(request);
-  if (first.status !== 500) throw new Error(`expected injected failure 500, got ${first.status}`);
-  if (snapshot?.state?._mirror_pending !== true) throw new Error("snapshot must retain pending marker after mirror failure");
+  assert.equal(first.status, 500, "first request should surface injected mirror failure");
+  assert.equal(snapshot?.state?._mirror_pending, true, "snapshot must retain pending marker");
 
   const retry = await handler(request);
-  if (retry.status !== 409) throw new Error(`expected duplicate registration 409 after recovery, got ${retry.status}`);
-  if (snapshot?.state?._mirror_pending !== undefined) throw new Error("pending marker was not cleared after recovery");
+  assert.equal(retry.status, 409, "retry should recover mirrors then reject duplicate registration");
+  assert.equal(snapshot?.state?._mirror_pending, undefined, "pending marker should be cleared");
 
   const accounts = mirrors.get("accounts") || [];
-  if (accounts.length !== 1 || (accounts[0] as { username_key?: string }).username_key !== "mirror-recovery-test") {
-    throw new Error("account mirror was not recovered exactly once");
-  }
+  assert.equal(accounts.length, 1, "account mirror should be written once");
+  assert.equal(accounts[0].username_key, "mirror-recovery-test");
 });
