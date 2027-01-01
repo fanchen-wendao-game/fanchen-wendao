@@ -5,9 +5,11 @@ on:
     branches: [main]
     paths:
       - "supabase/functions/game/**"
+      - ".github/workflows/game-edge-tests.yml"
   pull_request:
     paths:
       - "supabase/functions/game/**"
+      - ".github/workflows/game-edge-tests.yml"
   workflow_dispatch:
 
 permissions:
@@ -19,9 +21,9 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-      - name: Setup Deno
-        uses: denoland/setup-deno@v2
+      - name: Setup Node
+        uses: actions/setup-node@v4
         with:
-          deno-version: v2.x
+          node-version: "22"
       - name: Run edge persistence failure-injection tests
-        run: deno test --fail-fast supabase/functions/game/index_test.ts
+        run: node --experimental-strip-types --test supabase/functions/game/index_test.ts
