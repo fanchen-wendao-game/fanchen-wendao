@@ -265,7 +265,7 @@ test("same explore requestId returns the original result without applying reward
 
   for (let step = 0; step < 3; step++) {
     const childhood = await call("POST", "/childhood", { characterId, option: 0, requestId: `childhood-step-${step}` }, token);
-    assert.equal(childhood.status, 200, `childhood step ${step} should complete`);
+    assert.equal(childhood.status, 200, `childhood step ${step} should complete: ${JSON.stringify(childhood.body)}`);
   }
 
   const before = snapshot.state.characters[characterId];
