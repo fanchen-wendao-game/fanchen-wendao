@@ -140,3 +140,62 @@ test("concurrent first writes serialize through snapshot CAS without losing eith
   assert.deepEqual(accounts.map(x => x.username_key).sort(), ["parallel-alpha", "parallel-beta"]);
   assert.equal(snapshot?.state?._mirror_pending, undefined, "all mirror writes must be finalized");
 });
+
+test("unrecovered pending mirrors block subsequent game mutations", async () => {
+  let snapshot = null;
+  let accountMirrorAttempts = 0;
+  const fetchImpl = async (input, init = {}) => {
+    const url = new URL(String(input));
+    const table = url.pathname.split("/").pop();
+    const method = init.method || "GET";
+    const payload = init.body ? JSON.parse(String(init.body)) : null;
+
+    if (table === "game_state" && method === "GET")
+      return new Response(JSON.stringify(snapshot ? [snapshot] : []), { status: 200 });
+    if (table === "game_state" && method === "POST") {
+      snapshot = payload[0];
+      return new Response(JSON.stringify([snapshot]), { status: 201 });
+    }
+    if (table === "game_state" && method === "PATCH") {
+      if (!snapshot) return new Response("[]", { status: 200 });
+      const params = new URLSearchParams(url.search);
+      const version = Number(params.get("state->>_version")?.replace("eq.", ""));
+      const tick = Number(params.get("world_tick")?.replace("eq.", ""));
+      const pending = params.get("state->>_mirror_pending") === "eq.true";
+      if (snapshot.world_tick !== tick || snapshot.state._version !== version ||
+          (pending && snapshot.state._mirror_pending !== true))
+        return new Response("[]", { status: 200 });
+      snapshot = { ...snapshot, state: payload.state };
+      return new Response(JSON.stringify([snapshot]), { status: 200 });
+    }
+    if (["world_state", "market_items", "accounts", "characters"].includes(table) && method === "POST") {
+      if (table === "accounts") {
+        accountMirrorAttempts += 1;
+        return new Response("persistent injected account mirror failure", { status: 503 });
+      }
+      return new Response("", { status: 201 });
+    }
+    return new Response("unexpected mock request", { status: 500 });
+  };
+
+  const handler = createEdgeHandler({
+    env: { SUPABASE_URL: "https://mock.supabase.co", SUPABASE_SERVICE_ROLE_KEY: "service_role_test" },
+    fetchImpl,
+    rateLimit: { generalPerMinute: 100, authPerMinute: 100 },
+  });
+  const request = username => handler({
+    method: "POST", pathname: "/register", headers: { "x-forwarded-for": "127.0.0.1" },
+    body: { username, password: "test-password-123" },
+  });
+
+  const first = await request("pending-owner");
+  assert.equal(first.status, 500);
+  assert.equal(snapshot?.state?._mirror_pending, true);
+  assert.ok(snapshot?.state?.accounts?.["pending-owner"], "first account must exist in committed snapshot");
+
+  const blocked = await request("must-not-be-created");
+  assert.equal(blocked.status, 500, "failed recovery must stop the next mutation");
+  assert.equal(snapshot?.state?._mirror_pending, true, "pending marker must remain until mirrors recover");
+  assert.ok(!snapshot?.state?.accounts?.["must-not-be-created"], "blocked request must not mutate game state");
+  assert.equal(accountMirrorAttempts, 2, "each request should attempt recovery before game logic");
+});
