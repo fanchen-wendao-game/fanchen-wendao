@@ -5393,7 +5393,13 @@ function createEdgeHandler({ env, fetchImpl = globalThis.fetch, platform = webcr
         const row = await loadRow();
         // 恢复上次快照已提交但拆表镜像尚未全部完成的写入；失败时不执行新游戏操作。
         if (row?.state?._mirror_pending) {
-          if (!await recoverMirrorPending(row)) continue;
+          if (!await recoverMirrorPending(row)) {
+            // 恢复清标记时若与其他请求竞争，重新读取最新快照；必须受重放上限约束，
+            // 避免高并发下恢复CAS持续冲突导致请求无限循环。
+            if (attempt >= MAX_REPLAY)
+              return { status: 409, body: { error: '持久化恢复发生并发冲突，请稍后重试' }, headers: CORS_HEADERS };
+            continue;
+          }
         }
         const initialDb = row ? row.state : null;
         const base = {
