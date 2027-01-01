@@ -270,4 +270,17 @@ test("same childhood requestId replays a safe snapshot without repeating relatio
     assert.equal(next.status, 200, JSON.stringify(next.body));
   }
   assert.equal(snapshot.state.characters[characterId].stage, "formal");
+
+  // 统一 HTTP 幂等层：旅行重复提交必须回放首次结果，不得重复推进世界时间/角色时间。
+  const travelBody = { characterId, to: "顾氏旧宅", requestId: "same-travel-request" };
+  const travelFirst = await call("POST", "/travel", travelBody, token);
+  assert.equal(travelFirst.status, 200, JSON.stringify(travelFirst.body));
+  const afterTravel = structuredClone(snapshot.state.characters[characterId]);
+  const tickAfterTravel = snapshot.world_tick;
+  const travelReplay = await call("POST", "/travel", travelBody, token);
+  assert.equal(travelReplay.status, 200);
+  assert.equal(travelReplay.body.duplicate, true);
+  assert.equal(snapshot.world_tick, tickAfterTravel, "replayed travel must not advance world time twice");
+  assert.equal(snapshot.state.characters[characterId].location, afterTravel.location);
+  assert.equal(snapshot.state.characters[characterId].personalTick, afterTravel.personalTick);
 });
