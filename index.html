@@ -985,6 +985,23 @@ const PERSON_NAME = { person_shen_yanshu:'沈砚叔', person_a_he:'阿禾', pers
 const NPC_VISUAL = { '沈砚叔':'npc_shen_yanshu','阿禾':'npc_a_he','陆迟':'npc_lu_chi','顾闻山':'npc_gu_wenshan','顾青禾':'npc_gu_qinghe','许先生':'npc_xu_xiansheng','周执事':'npc_zhou_zhishi','林照':'npc_lin_zhao','孟姨':'npc_meng_yi','贺掌柜':'npc_he_zhanggui','唐七':'npc_tang_qi','苏绾':'npc_su_wan','阿岑':'npc_a_cen','邢婆婆':'npc_xing_popo','梁肃':'npc_liang_su' };
 
 async function api(method, path, body) {
+  // POST请求自动携带稳定requestId：网络超时/断线后用户重试同一操作时复用编号；
+  // 成功或明确4xx拒绝后清除，下一次真实新操作会生成新编号。
+  let pendingRequestKey = null;
+  let requestBody = body;
+  if (method === 'POST' && body && body.characterId && !body.requestId) {
+    const rawKey = path + '|' + JSON.stringify(body);
+    let hash = 2166136261;
+    for (let i = 0; i < rawKey.length; i++) { hash ^= rawKey.charCodeAt(i); hash = Math.imul(hash, 16777619); }
+    pendingRequestKey = 'fc_pending_req_' + body.characterId + '_' + (hash >>> 0).toString(36);
+    let stableId = '';
+    try { stableId = localStorage.getItem(pendingRequestKey) || ''; } catch (_) {}
+    if (!stableId) {
+      stableId = reqId();
+      try { localStorage.setItem(pendingRequestKey, stableId); } catch (_) {}
+    }
+    requestBody = { ...body, requestId: stableId };
+  }
   // 15秒超时：弱网/服务端无响应时明示失败并解除忙碌态，不让界面无限转圈、防重复点击锁死
   const ctl = typeof AbortController !== 'undefined' ? new AbortController() : null;
   const timer = ctl ? setTimeout(() => ctl.abort(), 15000) : null;
@@ -992,7 +1009,7 @@ async function api(method, path, body) {
   const fetchOpts = { method, headers: { 'Content-Type': 'application/json',
       ...(API_CFG.publishableKey ? { apikey: API_CFG.publishableKey } : {}),
       ...(S.token ? { Authorization: 'Bearer ' + S.token } : {}) },
-    body: body ? JSON.stringify(body) : undefined };
+    body: requestBody ? JSON.stringify(requestBody) : undefined };
   try {
     try { r = await fetch(API_CFG.apiUrl(path), ctl ? { ...fetchOpts, signal: ctl.signal } : fetchOpts); }
     catch (e) { // 某些环境 AbortSignal 跨 realm 不被 fetch 接受：去掉信号重试一次（超时降级）
@@ -1004,7 +1021,11 @@ async function api(method, path, body) {
     throw e;
   } finally { if (timer) clearTimeout(timer); }
   const data = await r.json().catch(() => ({}));
-  if (!r.ok) { const e = new Error(data.error || ('请求失败 ' + r.status)); e.status = r.status; e.data = data; throw e; }
+  if (!r.ok) {
+    if (pendingRequestKey && r.status < 500) { try { localStorage.removeItem(pendingRequestKey); } catch (_) {} }
+    const e = new Error(data.error || ('请求失败 ' + r.status)); e.status = r.status; e.data = data; throw e;
+  }
+  if (pendingRequestKey) { try { localStorage.removeItem(pendingRequestKey); } catch (_) {} }
   return data;
 }
 // ---------- 体验设置：静音（audio.js 持久化）/ 特效等级（fc_fx_level 持久化）----------
