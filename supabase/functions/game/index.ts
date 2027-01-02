@@ -1937,6 +1937,41 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
   function ambientActive() {
     return AMBIENT_EVENTS.filter(e => ((db.world.tick + e.offset) % e.period) < e.duration);
   }
+  function advanceNpcDailyBehavior(n, day) {
+    const w=ensureWorld(),st=w.npcState[n.person_id];
+    st.needs ||= {hunger:20,fatigue:15,social:45};
+    st.needs.hunger=Math.min(100,st.needs.hunger+18);
+    st.needs.fatigue=Math.min(100,st.needs.fatigue+12);
+    st.needs.social=Math.min(100,st.needs.social+((day%3===0)?8:4));
+    st.mood ||= '平静'; st.behavior ||= 'routine'; st.currentAction ||= '按日程生活';
+    const pos=NPC_POS_3D[n.person_id];
+    const threats=(w.ecologyPopulation?.events||[]).filter(event=>
+      ['predation','predation_escape'].includes(event.type)&&event.day>=day-2&&event.day<=day&&
+      Number.isFinite(event.x)&&Number.isFinite(event.z)&&pos&&Math.hypot(event.x-pos.x,event.z-pos.z)<=34);
+    if(threats.length) {
+      st.fear=Math.min(100,(st.fear||0)+Math.min(35,threats.length*18));
+      st.fearUntilDay=Math.max(st.fearUntilDay||0,day+1);
+    } else if((st.fear||0)>0) st.fear=Math.max(0,st.fear-12);
+    if((st.fear||0)>=25&&day<=(st.fearUntilDay||0)) {
+      st.behavior='cautious'; st.mood='警惕';
+      st.currentAction=n.role==='猎户'?'加强巡山与村口警戒':'减少独自外出，留在聚落附近';
+    } else if(st.needs.fatigue>=78) {
+      st.behavior='resting'; st.mood='疲惫'; st.currentAction='提前休息恢复体力'; st.needs.fatigue=Math.max(25,st.needs.fatigue-35);
+    } else if(st.needs.hunger>=78) {
+      st.behavior='seeking_food'; st.mood='饥饿'; st.currentAction='优先寻找食物与补给'; st.needs.hunger=Math.max(25,st.needs.hunger-32);
+    } else if(st.needs.social>=78) {
+      st.behavior='socializing'; st.mood='想与人交谈'; st.currentAction='主动寻找熟人交谈'; st.needs.social=Math.max(20,st.needs.social-30);
+    } else {
+      st.behavior='routine'; st.mood='平静';
+      const actions={'猎户':'巡山检查兽径','采药女':'采集并辨认草药','少年':'练拳与帮忙跑腿','村中坐堂药师':'整理药柜并问诊'};
+      st.currentAction=actions[n.role]||('推进个人目标：'+n.goal);
+    }
+    st.lastBehaviorDay=day;
+    st.behaviorLog ||= [];
+    if(st.behaviorLog.at(-1)?.action!==st.currentAction||st.behaviorLog.at(-1)?.mood!==st.mood)
+      st.behaviorLog.push({day,action:st.currentAction,mood:st.mood,behavior:st.behavior,fear:st.fear||0});
+    if(st.behaviorLog.length>20) st.behaviorLog=st.behaviorLog.slice(-20);
+  }
   function syncWorld() {
     const w = ensureWorld();
     const regenSteps = Math.floor((w.tick - w.lastRegenTick) / 24);
@@ -2014,6 +2049,7 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
           const h = [...n.name].reduce((a, ch) => a + ch.charCodeAt(0), 0);
           st.cultivation += 1 + ((d * 7 + h) % 3); // 缓慢成长：每日1-3
           st.goalProgress = Math.min(100, st.goalProgress + ((d + h) % 3));
+          advanceNpcDailyBehavior(n,d);
         }
         // NPC间事件：每日确定性选一对有关系记录的NPC互动，关系+1，留记录
         const keys = Object.keys(w.npcRelations);
@@ -2066,6 +2102,8 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
       personality: npc.personality, appearance: npc.appearance, visual_id: NPC_VISUAL[npc.name] || null, role: npc.role, goal: npc.goal,
       goalTextId: `npc_goal_${npcSlug(npc.name)}`, goalProgress: st.goalProgress, home: npc.home,
       infoScope: npc.infoScope, ...npcRealmOf(st.cultivation), npcEvents: st.events,
+      mood:st.mood||'平静', behavior:st.behavior||'routine', currentAction:st.currentAction||'按日程生活',
+      needs:{...(st.needs||{hunger:20,fatigue:15,social:45})}, fear:st.fear||0, behaviorLog:(st.behaviorLog||[]).slice(-5),
       schedule: [ { phase: '安睡', ticks: '0-19/88-95', location: npc.home },
         { phase: '目标行动', ticks: '20-71', location: npc.home, activity: `为「${npc.goal}」忙碌` },
         ...(day % 7 === npc.travelDay ? [{ phase: '旅行办事', ticks: '32-63', location: travelPlace }] : []),
