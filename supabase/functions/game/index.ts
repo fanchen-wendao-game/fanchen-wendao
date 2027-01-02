@@ -3477,9 +3477,12 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
     });
     db.world.ecologyCarcasses=db.world.ecologyCarcasses.slice(-120);
     bindings[monsterId]=null;
-    const event=pushEcologyPopulationEvent(pop,Math.floor(db.world.tick/96),speciesId,'hunted',1,
-      `共享个体${individual.id}在${spawn?.habitat_id||habitatId}被猎杀；遗体留在现场并进入腐化周期`);
-    event.individual_id=individual.id; event.corpse_id=corpseId;
+    const day=Math.floor(db.world.tick/96);
+    const event={id:`eco_hunted_${speciesId}_${day}_${individual.id}`,day,tick:db.world.tick,
+      species_id:speciesId,species_name:MONSTER_SPECIES[speciesId]?.monster_name||speciesId,
+      type:'hunted',count:1,individual_id:individual.id,corpse_id:corpseId,
+      detail:`共享个体${individual.id}在${spawn?.habitat_id||habitatId}被猎杀；遗体留在现场并进入腐化周期`};
+    pop.events.push(event); pop.events=pop.events.slice(-40);
     return {...event};
   }
   function advanceEcologyCarcasses(day) {
