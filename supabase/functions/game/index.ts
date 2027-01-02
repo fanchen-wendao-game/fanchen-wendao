@@ -2901,6 +2901,9 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
       m.defeated_count = Number.isFinite(m.defeated_count) ? Math.max(0, Math.floor(m.defeated_count)) : 0;
       m.respawn_at_tick = Number.isFinite(m.respawn_at_tick) ? m.respawn_at_tick : null;
       m.state_since_tick = Number.isFinite(m.state_since_tick) ? m.state_since_tick : db.world.tick;
+      m.forage_count = Number.isFinite(m.forage_count) ? Math.max(0, Math.floor(m.forage_count)) : 0;
+      m.last_forage_tick = Number.isFinite(m.last_forage_tick) ? m.last_forage_tick : null;
+      m.last_forage_resource = typeof m.last_forage_resource === 'string' ? m.last_forage_resource : null;
       if (!m.waypoint || !Number.isFinite(m.waypoint.x) || !Number.isFinite(m.waypoint.z)) m.waypoint = null;
       if (m.current_state === 'dead' || m.current_state === 'gone') {
         m.hp = 0;
@@ -2938,6 +2941,15 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
     m.heading = Math.atan2(dx, dz); m.x = nx; m.z = nz; return step;
   }
   function isNightTick() { const phase = db.world.tick % 96; return phase < 20 || phase >= 80; }
+  // 物种觅食档案：记录生态行为，不直接生成玩家物品，避免把动物觅食误算成玩家采集收益。
+  const MONSTER_FORAGE = {
+    species_xilin:{ resource:'溪虾与水草', terrain:'溪流浅滩', duration:3 },
+    species_huimao:{ resource:'林下菌果', terrain:'灌木与腐叶层', duration:4 },
+    species_qingjiao:{ resource:'嫩草与药草', terrain:'草坡', duration:5 },
+    species_heimane:{ resource:'野根茎与落果', terrain:'田埂林缘', duration:3 },
+    species_kuangshi:{ resource:'岩缝虫类', terrain:'矿道岩壁', duration:6 },
+    species_yehu:{ resource:'林间小兽', terrain:'密林枝间', duration:4 }
+  };
   // 各物种的日常活动半径与步态节奏：只影响生态移动，不改变战斗属性和掉落概率。
   function monsterRoamProfile(def) {
     const profiles = {
@@ -3011,6 +3023,14 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
       } else if (['roam','forage'].includes(m.current_state)) {
         const profile = monsterRoamProfile(def);
         if (!m.waypoint || Math.hypot(m.waypoint.x - m.x, m.waypoint.z - m.z) < 1.2) {
+          if (m.waypoint && m.current_state === 'forage') {
+            const food = MONSTER_FORAGE[m.species_id] || { resource:'野外食物', terrain:def.habitat_conditions?.terrain || '栖息地' };
+            m.forage_count += 1;
+            m.last_forage_tick = db.world.tick;
+            m.last_forage_resource = food.resource;
+            events.push({ type:'forage', monster_id:m.monster_id, resource:food.resource, terrain:food.terrain,
+              count:m.forage_count });
+          }
           // 以角色、个体、世界刻和出生代数共同确定巡游点；不同角色的生态进度互不共用。
           const a = hash01(`${c.id}|${m.monster_id}|${db.world.tick}|${m.defeated_count}|${Math.floor(m.x)}`) * Math.PI * 2;
           const r = profile.min + hash01(`${m.monster_id}|wp|${Math.floor(m.z)}|${db.world.tick}|${m.defeated_count}`) * (profile.max - profile.min);
