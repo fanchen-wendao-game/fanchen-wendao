@@ -935,6 +935,50 @@ test("3D ecology battle enforces spawn proximity, start replay, and dead-monster
   assert.ok(obstacleRoute.body.ecology.monsters.find(m => m.monster_id === "mon_huimao_forest_e")
     .forage_route_remaining > 1, "ecology view must expose that the beast is following a multi-step route");
 
+  // 饮水闭环：口渴后寻找可达岸边水源，抵达后停留饮水，再恢复正常活动。
+  const thirstyBeast = routedForestBeast;
+  thirstyBeast.current_state = "forage";
+  thirstyBeast.x = -43; thirstyBeast.z = -36;
+  thirstyBeast.waypoint = null;
+  thirstyBeast.hydration = 25;
+  thirstyBeast.target_water_id = null;
+  thirstyBeast.water_path = [];
+  thirstyBeast.drink_progress = 0;
+  thirstyBeast.aggro = false;
+  const waterSeek = await call("POST", "/ecology/tick", {
+    characterId: id, place_id: "site_shixi", x: -20, z: 16, dt: 1
+  }, token);
+  assert.equal(waterSeek.status, 200, JSON.stringify(waterSeek.body));
+  const thirstyAfterSeek = snapshot.state.characters[id].ecology.monsters.mon_huimao_forest_e;
+  assert.equal(thirstyAfterSeek.current_state, "seek_water");
+  assert.equal(thirstyAfterSeek.target_water_id, "water_creek_n");
+  assert.ok(thirstyAfterSeek.water_path.length > 0, "thirsty wildlife must persist a route to water");
+  assert.ok(waterSeek.body.ecology.monsters.find(m => m.monster_id === "mon_huimao_forest_e").hydration <= 25);
+
+  // 将测试个体放到岸边，确认饮水过程有持续时间且不会在开始时瞬间回满。
+  thirstyAfterSeek.x = -40; thirstyAfterSeek.z = -36;
+  thirstyAfterSeek.waypoint = { x:-40, z:-36 };
+  thirstyAfterSeek.water_path = [];
+  const drinkStart = await call("POST", "/ecology/tick", {
+    characterId: id, place_id: "site_shixi", x: -20, z: 16, dt: 1
+  }, token);
+  assert.equal(drinkStart.status, 200, JSON.stringify(drinkStart.body));
+  assert.equal(snapshot.state.characters[id].ecology.monsters.mon_huimao_forest_e.current_state, "drink");
+  assert.ok(drinkStart.body.events.some(event => event.type === "drink_start" && event.monster_id === "mon_huimao_forest_e"));
+  assert.ok(snapshot.state.characters[id].ecology.monsters.mon_huimao_forest_e.hydration < 100,
+    "hydration must not refill instantly at the water's edge");
+  for (let i=0;i<3;i++) {
+    const sip = await call("POST", "/ecology/tick", {
+      characterId: id, place_id: "site_shixi", x: -20, z: 16, dt: 1
+    }, token);
+    assert.equal(sip.status, 200, JSON.stringify(sip.body));
+  }
+  const drank = snapshot.state.characters[id].ecology.monsters.mon_huimao_forest_e;
+  assert.equal(drank.hydration, 100);
+  assert.equal(drank.current_state, "forage");
+  assert.ok(drank.last_drink_tick !== null);
+  assert.equal(drank.target_water_id, null);
+
   // 历史世界周期按当时天气恢复：雨润溪谷+1，旱风使草坡恢复-1，且库存不会超过上限。
   snapshot.state.world.tick = 552;
   snapshot.world_tick = 552;
