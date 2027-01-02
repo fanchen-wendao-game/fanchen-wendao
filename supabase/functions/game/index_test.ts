@@ -1154,7 +1154,12 @@ test("3D ecology battle enforces spawn proximity, start replay, and dead-monster
   const escaped=await call("POST","/ecology/tick",{characterId:id,place_id:"site_shixi",x:-20,z:16,dt:1},token);
   assert.equal(escaped.status,200,JSON.stringify(escaped.body));
   assert.ok(escaped.body.events.some(event=>event.type==="predation_escape"&&event.prey_id==="mon_huimao_forest_e"),
-    "an independent failed pounce roll must allow the prey to escape");
+    "an independent failed pounce roll must allow the prey to escape: "+JSON.stringify({
+      events:escaped.body.events.filter(event=>event.monster_id==="mon_yehu_hill"||event.prey_id==="mon_huimao_forest_e"),
+      roll:hashForEcologyTest(id+"|predation|"+owl.monster_id+"|"+badger.monster_id+"|"+snapshot.state.world.tick+"|"+owl.hunt_attempts),
+      tick:snapshot.state.world.tick,hunger:owl.predation_hunger,cooldown:owl.hunt_cooldown_tick,
+      owlState:owl.current_state,preyState:badger.current_state,preyHp:badger.hp,preyStamina:badger.stamina
+    }));
   const escapedBadger=snapshot.state.characters[id].ecology.monsters.mon_huimao_forest_e;
   assert.equal(escapedBadger.current_state,"flee");
   assert.ok(escapedBadger.hp<32&&escapedBadger.hp>0,"failed predation may injure but must not kill the escaping prey");
