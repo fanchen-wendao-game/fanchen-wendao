@@ -872,6 +872,30 @@ test("3D ecology battle enforces spawn proximity, start replay, and dead-monster
         "each completed feeding activity consumes exactly one shared food unit");
     }
   }
+
+  // 玩家靠近会中断进食，未完成的这一餐不能提前消耗共享库存。
+  const interruptedDeer = completedFeedings.mon_qingjiao_slope;
+  interruptedDeer.current_state = "forage";
+  interruptedDeer.x = -54; interruptedDeer.z = 38;
+  interruptedDeer.forage_target_patch_id = "food_slope";
+  interruptedDeer.target_food_patch_id = "food_slope";
+  interruptedDeer.forage_progress = 2;
+  interruptedDeer.waypoint = null;
+  const slopeStockBeforeInterrupt = snapshot.state.world.ecologyFood.food_slope.stock;
+  snapshot.state.characters[id].ecology.lastTickMs = Date.now() - 1100;
+  const interrupted = await call("POST", "/ecology/tick", {
+    characterId:id, place_id:"site_shixi", x:-53, z:38
+  }, token);
+  assert.equal(interrupted.status,200,JSON.stringify(interrupted.body));
+  assert.ok(interrupted.body.events.some(event =>
+    event.type === "forage_interrupted" && event.monster_id === "mon_qingjiao_slope"),
+    "nearby player presence must interrupt an active feeding activity");
+  assert.equal(interruptedDeer.current_state,"flee");
+  assert.equal(interruptedDeer.forage_target_patch_id,null);
+  assert.equal(interruptedDeer.forage_progress,0);
+  assert.equal(snapshot.state.world.ecologyFood.food_slope.stock,slopeStockBeforeInterrupt,
+    "interrupted feeding must not consume the reserved food unit");
+
   const refreshedEcology = await handler({
     method:"GET", pathname:"/ecology",
     headers:{ "x-forwarded-for":"127.0.0.1", authorization:`Bearer ${token}` },
