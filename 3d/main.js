@@ -2027,6 +2027,10 @@ async function ecologyTick(now) {
           const name = monsterMeshes.get(ev.monster_id)?.data?.monster_name || '妖兽';
           showToast(name + '抵达' + (ev.patch_name || '觅食点') + '，开始进食（约' + ev.duration + '秒）');
         }
+        else if (ev.type === 'forage_interrupted') {
+          const name = monsterMeshes.get(ev.monster_id)?.data?.monster_name || '妖兽';
+          showToast(name + '被惊扰，停止进食并离开' + (ev.patch_name || '觅食点'));
+        }
         else if (ev.type === 'forage') {
           const name = monsterMeshes.get(ev.monster_id)?.data?.monster_name || '妖兽';
           showToast(name + '正在' + (ev.terrain || '栖息地') + '觅食：' + ev.resource +
