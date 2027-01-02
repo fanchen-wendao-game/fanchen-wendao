@@ -2013,6 +2013,7 @@ function syncAmbientWildlife(population, foodPatches) {
     const stage=individual.life_stage==='juvenile'?'juvenile':individual.life_stage==='elder'?'elder':'adult';
     wanted.set(individual.id,{id:individual.id,speciesId:individual.species_id,habitatId:individual.habitat_id,
       stage,ageDays:individual.age_days,sex:individual.sex,homeX:individual.x,homeZ:individual.z,
+      behaviorState:individual.behavior_state||'normal',threatenedBy:individual.threatened_by||null,
       prototype,parentId:Array.isArray(individual.parent_ids)?individual.parent_ids[0]:null});
   }
   for(const [id,entry] of ambientWildlifeMeshes) {
@@ -2037,6 +2038,7 @@ function syncAmbientWildlife(population, foodPatches) {
     } else {
       entry.homeX=def.homeX;entry.homeZ=def.homeZ;entry.parentId=def.parentId;
       entry.ageDays=def.ageDays;entry.sex=def.sex;entry.habitatId=def.habitatId;
+      entry.behaviorState=def.behaviorState;entry.threatenedBy=def.threatenedBy;
       if(entry.stage!==def.stage) {
         entry.stage=def.stage;
         const base=entry.stage==='juvenile'?0.62:entry.stage==='elder'?0.9:1;
@@ -2049,12 +2051,21 @@ function updateAmbientWildlife(dt, now) {
   for(const entry of ambientWildlifeMeshes.values()) {
     const parent=entry.parentId?ambientWildlifeMeshes.get(entry.parentId):null;
     entry.phase+=dt*(entry.stage==='juvenile'?0.42:0.24);
-    const targetX=parent
-      ? parent.group.position.x+Math.sin(entry.phase*1.25)*1.15
-      : entry.homeX+Math.sin(entry.phase)*entry.radius*0.55;
-    const targetZ=parent
-      ? parent.group.position.z+Math.cos(entry.phase*1.25)*1.15
-      : entry.homeZ+Math.cos(entry.phase*0.83)*entry.radius*0.55;
+    const predator=entry.threatenedBy?ambientWildlifeMeshes.get(entry.threatenedBy):null;
+    let targetX,targetZ;
+    if(entry.behaviorState==='fleeing') {
+      const dx=entry.group.position.x-(predator?.group.position.x??entry.homeX-3);
+      const dz=entry.group.position.z-(predator?.group.position.z??entry.homeZ+3);
+      const length=Math.max(0.001,Math.hypot(dx,dz));
+      targetX=entry.group.position.x+dx/length*7;
+      targetZ=entry.group.position.z+dz/length*7;
+    } else if(parent) {
+      targetX=parent.group.position.x+Math.sin(entry.phase*1.25)*1.15;
+      targetZ=parent.group.position.z+Math.cos(entry.phase*1.25)*1.15;
+    } else {
+      targetX=entry.homeX+Math.sin(entry.phase)*entry.radius*0.55;
+      targetZ=entry.homeZ+Math.cos(entry.phase*0.83)*entry.radius*0.55;
+    }
     const dx=targetX-entry.group.position.x,dz=targetZ-entry.group.position.z;
     const distance=Math.hypot(dx,dz);
     if(distance>0.04) {
@@ -2097,7 +2108,7 @@ function syncEcologyCarcasses(carcasses) {
     entry.group.position.set(corpse.x,heightAt(corpse.x,corpse.z)+0.03,corpse.z);
     entry.group.rotation.y=wildlifeStableUnit(id)*Math.PI*2;
     entry.group.visible=Math.hypot(player.x-corpse.x,player.z-corpse.z)<48;
-    entry.group.scale.setScalar(corpse.state==='fresh'?1:0.78);
+    entry.group.scale.setScalar(corpse.state==='fresh'?1:corpse.state==='scavenged'?0.55:0.78);
   }
 }
 function applyEcology(eco) {
