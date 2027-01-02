@@ -769,7 +769,7 @@ test("3D ecology battle enforces spawn proximity, start replay, and dead-monster
       `inventory must match independent drop result for ${drop.item_id}`);
   }
   assert.ok(settledCharacter.story.eventLedger.some(e => e.event_id === "beast_battle" && e.outcome === "victory"));
-  assert.ok(victory.body.witnesses.includes("person_a_he"), "NPC within 25m must be returned as a witness");
+  assert.ok(victory.witnesses.includes("person_a_he"), "NPC within 25m must be returned as a witness");
   const witnessFact = settledCharacter.story.facts.find(f => f.fact_id.includes("_victory_"));
   assert.ok(witnessFact, "the battle fact must be recorded");
   assert.ok(settledCharacter.story.npcKnowledge.person_a_he?.includes(witnessFact.fact_id),
