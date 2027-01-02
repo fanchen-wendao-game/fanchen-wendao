@@ -3345,6 +3345,7 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
   function advanceWildlifePopulation() {
     const day=Math.floor(db.world.tick/96);
     const pop=ensureEcologyPopulation();
+    ensureWildlifeIndividuals();
     if (day<=pop.lastProcessedDay) return [];
     const food=ensureEcologyFood(), emitted=[];
     const first=Math.max(pop.lastProcessedDay+1,day-365);
