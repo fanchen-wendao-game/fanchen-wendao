@@ -2018,13 +2018,14 @@ async function battleAct(action) {
       struckMonster.animOverrideUntil = performance.now() + 680;
     }
   }
+  if (Number.isFinite(beforePlayerHp) && Number.isFinite(afterPlayerHp) && afterPlayerHp < beforePlayerHp)
+    spawnCombatDamageNumber(beforePlayerHp - afterPlayerHp, player.x, player.z, false, 'player');
   if (r.j.outcome === 'defeat' || (r.j.done && r.j.outcome === 'defeat')) {
     setCharacterAssetState(playerMesh, 'death');
     playerCombatPose = { type: 'death', until: Infinity };
   } else if (Number.isFinite(beforePlayerHp) && Number.isFinite(afterPlayerHp) && afterPlayerHp < beforePlayerHp) {
     setCharacterAssetState(playerMesh, 'hit');
     playerCombatPose = { type: 'hit', until: performance.now() + 720 };
-    spawnCombatDamageNumber(beforePlayerHp - afterPlayerHp, player.x, player.z, false, 'player');
   } else if (Number.isFinite(beforeMonsterHp) && Number.isFinite(afterMonsterHp) && afterMonsterHp < beforeMonsterHp) {
     // 主角动作已经播放；妖兽实际受击由服务端生态状态决定，不在此猜测妖兽身份。
   }
