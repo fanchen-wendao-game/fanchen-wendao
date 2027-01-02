@@ -22,7 +22,34 @@ function applyDebugMode(){
     document.getElementById(id).style.display=DEBUG?'':'none';
 }
 addEventListener('keydown',e=>{if(e.code==='Backquote'){DEBUG=!DEBUG;applyDebugMode();}});
-const renderer=new THREE.WebGLRenderer({antialias:true});
+function createMobileSafeRenderer(){
+  const attempts=[
+    {antialias:false,powerPreference:'low-power',failIfMajorPerformanceCaveat:false,depth:true,stencil:false,preserveDrawingBuffer:false},
+    {antialias:false,powerPreference:'default',failIfMajorPerformanceCaveat:false,depth:true,stencil:false,preserveDrawingBuffer:false},
+    {antialias:false,powerPreference:'high-performance',failIfMajorPerformanceCaveat:false,depth:true,stencil:false,preserveDrawingBuffer:false}
+  ];
+  const errors=[];
+  for(const options of attempts){
+    const canvas=document.createElement('canvas');
+    try{
+      const context=canvas.getContext('webgl2',options);
+      if(!context){errors.push('WebGL2 context unavailable');continue;}
+      return new THREE.WebGLRenderer({canvas,context, ...options});
+    }catch(error){errors.push(error?.message||String(error));}
+  }
+  const reason=errors.filter(Boolean).join('；')||'当前浏览器无法创建WebGL2图形上下文';
+  const panel=document.createElement('div');
+  panel.id='graphicsBootError';
+  panel.innerHTML='<strong>3D画面无法启动</strong><p>当前浏览器没有提供可用的WebGL2图形环境。请复制游戏链接，使用最新版Chrome或系统浏览器打开；如果已在系统浏览器中，请开启硬件加速后重试。</p><p class="graphics-detail"></p><button type="button">重新加载</button>';
+  panel.querySelector('.graphics-detail').textContent=reason;
+  panel.querySelector('button').addEventListener('click',()=>location.reload());
+  document.body.appendChild(panel);
+  document.documentElement.classList.add('graphics-unavailable');
+  throw new Error('WebGL2 initialization failed: '+reason);
+}
+let renderer;
+try{renderer=createMobileSafeRenderer();}
+catch(error){console.error('[凡尘问道] 3D renderer startup failed',error);throw error;}
 renderer.setPixelRatio(Math.min(devicePixelRatio,1.75)); // 性能：像素比封顶1.75，手机高分屏减填充压力，画质影响极小
 renderer.shadowMap.enabled=true; renderer.shadowMap.type=THREE.PCFSoftShadowMap;
 renderer.shadowMap.autoUpdate=false; // 阴影按需更新（移动时每帧，静止降频）
