@@ -759,6 +759,11 @@ test("3D ecology battle enforces spawn proximity, start replay, and dead-monster
   assert.equal(settledMonster.current_state, "dead");
   assert.equal(settledMonster.hp, 0);
   assert.equal(settledMonster.defeated_count, 1, "one victory increments defeated count exactly once");
+  const sharedPopulation = snapshot.state.world.ecologyPopulation;
+  assert.equal(sharedPopulation.species[settledMonster.species_id].hunted, 1,
+    "a settled player kill must register hunting pressure in the shared wildlife population");
+  assert.ok(sharedPopulation.events.some(event => event.type === "hunted" &&
+    event.species_id === settledMonster.species_id), "hunting pressure must be recorded as a world ecology event");
   assert.ok(settledMonster.respawn_at_tick > snapshot.world_tick, "victory schedules a future respawn");
   assert.ok(Array.isArray(victory.drops) && victory.drops.length > 0);
   assert.equal(victory.drops.every(d => d.independent_roll === true), true);
