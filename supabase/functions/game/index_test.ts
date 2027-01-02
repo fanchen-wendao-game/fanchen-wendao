@@ -728,10 +728,42 @@ test("3D ecology battle enforces spawn proximity, start replay, and dead-monster
   assert.equal(snapshot.state.characters[id].ecology.battle3d.exchange, 1,
     "replaying the same start request must not create another exchange");
 
-  const monster = snapshot.state.characters[id].ecology.monsters[monsterId];
-  snapshot.state.characters[id].ecology.battle3d = null;
-  monster.current_state = "dead";
-  monster.hp = 0;
+  const character = snapshot.state.characters[id];
+  const monster = character.ecology.monsters[monsterId];
+  const battle = character.ecology.battle3d;
+  // 以服务端状态构造确定性击杀条件：伤害远高于剩余生命，防御足以承受一次未命中后的反击。
+  monster.hp = 1;
+  battle.player_atk = 100000;
+  battle.player_def = 100000;
+  battle.player_hp = 100000;
+  battle.player_max_hp = 100000;
+  const beforeInventory = { ...character.inventory };
+  let victory = null;
+  for (let attempt = 0; attempt < 12 && !victory; attempt++) {
+    character.ecology.battle3d.last_action_ms = 0;
+    const acted = await call("POST", "/battle3d", {
+      characterId: id, op: "act", action: "attack", place_id: "site_shixi",
+      x: -43, z: -36, requestId: `battle3d-victory-${attempt}`
+    }, token);
+    assert.equal(acted.status, 200, JSON.stringify(acted.body));
+    if (acted.body.done) victory = acted.body;
+  }
+  assert.ok(victory, "a high-damage attack must eventually resolve the battle within independent hit rolls");
+  assert.equal(victory.outcome, "victory");
+  assert.equal(character.ecology.battle3d, null, "victory must close the active battle");
+  assert.equal(monster.current_state, "dead");
+  assert.equal(monster.hp, 0);
+  assert.equal(monster.defeated_count, 1, "one victory increments defeated count exactly once");
+  assert.ok(monster.respawn_at_tick > snapshot.world_tick, "victory schedules a future respawn");
+  assert.ok(Array.isArray(victory.drops) && victory.drops.length > 0);
+  assert.equal(victory.drops.every(d => d.independent_roll === true), true);
+  assert.equal(character.ecology.dropLog.length, victory.drops.length);
+  for (const drop of victory.drops) {
+    const expected = (beforeInventory[drop.item_id] || 0) + (drop.got ? drop.qty : 0);
+    assert.equal(character.inventory[drop.item_id] || 0, expected,
+      `inventory must match independent drop result for ${drop.item_id}`);
+  }
+  assert.ok(character.story.eventLedger.some(e => e.event_id === "beast_battle" && e.outcome === "victory"));
   const locked = await call("POST", "/battle3d", {
     characterId: id, op: "start", monster_id: monsterId, place_id: "site_shixi",
     x: -43, z: -36, requestId: "battle3d-dead-retry"
