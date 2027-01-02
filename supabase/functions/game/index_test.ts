@@ -868,6 +868,65 @@ test("3D ecology battle enforces spawn proximity, start replay, and dead-monster
   }
   assert.ok(!forageEvents.some(event => event.monster_id === "mon_yehu_hill"),
     "nocturnal species must not forage during daytime rest");
+  for (const patch of patrol.body.ecology.foodPatches) {
+    assert.ok(Number.isFinite(patch.x) && Number.isFinite(patch.z),
+      "every shared food patch must expose its real scene coordinates");
+    assert.ok(patch.terrain && patch.habitat,
+      "every food patch must describe its terrain and habitat for scene rendering");
+  }
+
+  // 两只同物种妖兽同时争夺同一食物点：库存只允许被第一只扣到零，第二只必须改选备用点。
+  const creekNorth = snapshot.state.world.ecologyFood.food_creek;
+  const creekSouth = snapshot.state.world.ecologyFood.food_creek_south;
+  creekNorth.stock = 1;
+  creekSouth.stock = 7;
+  const northBeast = ecologyMonsters.mon_xilin_creek_n;
+  const southBeast = ecologyMonsters.mon_xilin_creek_s;
+  for (const beast of [northBeast, southBeast]) {
+    beast.current_state = "forage";
+    beast.x = -43; beast.z = -36;
+    beast.waypoint = { x:-43, z:-36 };
+    beast.target_food_patch_id = null;
+    beast.food_retry_tick = 0;
+    beast.aggro = false;
+  }
+  const competition = await call("POST", "/ecology/tick", {
+    characterId: id, place_id: "site_shixi", x: -20, z: 16, dt: 1
+  }, token);
+  assert.equal(competition.status, 200, JSON.stringify(competition.body));
+  const competitionForages = competition.body.events.filter(event =>
+    event.type === "forage" && event.patch_id === "food_creek");
+  assert.equal(competitionForages.length, 1,
+    "shared patch stock must not be double-spent when multiple beasts arrive in one server step");
+  assert.equal(snapshot.state.world.ecologyFood.food_creek.stock, 0);
+  assert.equal(northBeast.target_food_patch_id, "food_creek_south",
+    "the first beast must migrate when its selected patch is depleted");
+  assert.equal(southBeast.target_food_patch_id, "food_creek_south",
+    "the second beast must select the remaining compatible patch instead of over-consuming the depleted one");
+  assert.equal(northBeast.waypoint.x, -45);
+  assert.equal(northBeast.waypoint.z, 46);
+
+  // 历史世界周期按当时天气恢复：雨润溪谷+1，旱风使草坡恢复-1，且库存不会超过上限。
+  snapshot.state.world.tick = 552;
+  snapshot.world_tick = 552;
+  snapshot.state.world.ecologyFood.food_creek.stock = 0;
+  snapshot.state.world.ecologyFood.food_creek.lastRegenTick = 528;
+  snapshot.state.world.ecologyFood.food_slope.stock = 0;
+  snapshot.state.world.ecologyFood.food_slope.lastRegenTick = 528;
+  const weatherSystems = await call("GET", "/systems", {}, token);
+  assert.equal(weatherSystems.status, 200, JSON.stringify(weatherSystems.body));
+  assert.equal(snapshot.state.world.ecologyFood.food_creek.stock, 4,
+    "rain at the historical regeneration tick must increase creek food recovery from 3 to 4");
+  assert.equal(snapshot.state.world.ecologyFood.food_slope.stock, 4,
+    "without dry wind, the slope patch keeps its base regeneration rate");
+  snapshot.state.world.tick = 264;
+  snapshot.world_tick = 264;
+  snapshot.state.world.ecologyFood.food_slope.stock = 0;
+  snapshot.state.world.ecologyFood.food_slope.lastRegenTick = 240;
+  const drySystems = await call("GET", "/systems", {}, token);
+  assert.equal(drySystems.status, 200, JSON.stringify(drySystems.body));
+  assert.equal(snapshot.state.world.ecologyFood.food_slope.stock, 3,
+    "dry wind at the historical regeneration tick must reduce slope recovery from 4 to 3");
 });
 
 
