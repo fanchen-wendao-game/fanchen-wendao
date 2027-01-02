@@ -729,6 +729,7 @@ test("3D ecology battle enforces spawn proximity, start replay, and dead-monster
     "replaying the same start request must not create another exchange");
 
   const monster = snapshot.state.characters[id].ecology.monsters[monsterId];
+  snapshot.state.characters[id].ecology.battle3d = null;
   monster.current_state = "dead";
   monster.hp = 0;
   const locked = await call("POST", "/battle3d", {
