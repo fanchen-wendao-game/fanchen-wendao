@@ -389,3 +389,120 @@ test("same childhood requestId replays a safe snapshot without repeating relatio
   assert.equal(restoreReplay.body.duplicate, true);
   assert.equal(snapshot.state.characters[characterId].saves.length, savesAfterRestore);
 });
+
+
+test("nine-realm progression enforces breakthrough gates and round-safe tribulation completion", async () => {
+  let snapshot = null;
+  const mirrors = new Map();
+  const fetchImpl = async (input, init = {}) => {
+    const url = new URL(String(input));
+    const table = url.pathname.split("/").pop();
+    const method = init.method || "GET";
+    const payload = init.body ? JSON.parse(String(init.body)) : null;
+    if (table === "game_state" && method === "GET")
+      return new Response(JSON.stringify(snapshot ? [snapshot] : []), { status: 200 });
+    if (table === "game_state" && method === "POST") {
+      if (snapshot) return new Response("duplicate key", { status: 409 });
+      snapshot = payload[0];
+      return new Response(JSON.stringify([snapshot]), { status: 201 });
+    }
+    if (table === "game_state" && method === "PATCH") {
+      if (!snapshot) return new Response("[]", { status: 200 });
+      const params = new URLSearchParams(url.search);
+      const version = Number(params.get("state->>_version")?.replace("eq.", ""));
+      const tick = Number(params.get("world_tick")?.replace("eq.", ""));
+      const pending = params.get("state->>_mirror_pending") === "eq.true";
+      if (snapshot.world_tick !== tick || snapshot.state._version !== version ||
+          (pending && snapshot.state._mirror_pending !== true)) return new Response("[]", { status: 200 });
+      snapshot = { ...snapshot, ...(payload.world_tick !== undefined ? { world_tick: payload.world_tick } : {}), state: payload.state };
+      return new Response(JSON.stringify([snapshot]), { status: 200 });
+    }
+    if (["world_state", "market_items", "accounts", "characters"].includes(table) && method === "POST") {
+      mirrors.set(table, payload || []);
+      return new Response("", { status: 201 });
+    }
+    return new Response("unexpected mock request", { status: 500 });
+  };
+  const handler = createEdgeHandler({
+    env: { SUPABASE_URL: "https://mock.supabase.co", SUPABASE_SERVICE_ROLE_KEY: "service_role_test" },
+    fetchImpl, rateLimit: { generalPerMinute: 1000, authPerMinute: 1000 },
+  });
+  const call = (method, pathname, body = {}, token = null) => handler({
+    method, pathname,
+    headers: { "x-forwarded-for": "127.0.0.1", ...(token ? { authorization: `Bearer ${token}` } : {}) },
+    body,
+  });
+  const registered = await call("POST", "/register", { username: "realm-flow-test", password: "test-password-123" });
+  assert.equal(registered.status, 201);
+  const login = await call("POST", "/login", { username: "realm-flow-test", password: "test-password-123" });
+  assert.equal(login.status, 200);
+  const token = login.body.token;
+  const created = await call("POST", "/character", {
+    name: "九境验收角色", origin: "origin_mountain_orphan", requestId: "realm-character"
+  }, token);
+  assert.equal(created.status, 201);
+  const id = created.body.character.id;
+  for (let step = 0; step < 3; step++) {
+    const choice = await call("POST", "/childhood", { characterId: id, option: 0, requestId: `realm-childhood-${step}` }, token);
+    assert.equal(choice.status, 200, JSON.stringify(choice.body));
+  }
+  const c = snapshot.state.characters[id];
+
+  // 引灵→聚元必须接近400修为；门槛不足不能消耗时间/灵石。
+  c.unlockedRealm = 1;
+  c.cultivation = 300;
+  c.spiritStones = 10;
+  const beforeTick = c.personalTick;
+  const tooEarly = await call("POST", "/breakthrough", { characterId: id, spiritStones: 2 }, token);
+  assert.equal(tooEarly.status, 400);
+  assert.equal(c.spiritStones, 10);
+  assert.equal(c.personalTick, beforeTick);
+
+  // 开府为第三境，必须通过正式渡劫；预览应明示15道与风险参数。
+  c.unlockedRealm = 2;
+  c.cultivation = 1200;
+  const preview = await call("POST", "/tribulation", { characterId: id, op: "preview" }, token);
+  assert.equal(preview.status, 200, JSON.stringify(preview.body));
+  assert.equal(preview.body.risk.targetRealm, "开府");
+  assert.equal(preview.body.risk.total, 15);
+  assert.equal(preview.body.risk.fallRate, 0);
+  const started = await call("POST", "/tribulation", { characterId: id, op: "start" }, token);
+  assert.equal(started.status, 200, JSON.stringify(started.body));
+  assert.ok(started.body.intensityPct >= 75 && started.body.intensityPct <= 125);
+
+  const wrongRound = await call("POST", "/tribulation", {
+    characterId: id, op: "respond", respond: "shoushi", round: 2
+  }, token);
+  assert.equal(wrongRound.status, 409, "out-of-order lightning response must be rejected");
+  assert.equal(snapshot.state.characters[id].tribulation.round, 0);
+
+  // 将验收角色置于最后一道前的安全测试状态，验证成功结算会解锁境界并清理劫状态。
+  const active = snapshot.state.characters[id].tribulation;
+  active.round = active.total - 1;
+  active.hp = active.maxHp * 100;
+  const finalStrike = await call("POST", "/tribulation", {
+    characterId: id, op: "respond", respond: "shoushi", round: active.total
+  }, token);
+  assert.equal(finalStrike.status, 200, JSON.stringify(finalStrike.body));
+  assert.equal(finalStrike.body.done, true);
+  assert.equal(finalStrike.body.success, true);
+  assert.equal(finalStrike.body.character.unlockedRealm, 3);
+  assert.equal(snapshot.state.characters[id].tribulation, null);
+
+  // 化相属于高危境界：未显式确认不得开始；风险预览与start校验一致。
+  c.unlockedRealm = 4;
+  c.cultivation = 7000;
+  const highRiskPreview = await call("POST", "/tribulation", { characterId: id, op: "preview" }, token);
+  assert.equal(highRiskPreview.status, 200);
+  assert.equal(highRiskPreview.body.risk.targetRealm, "化相");
+  assert.equal(highRiskPreview.body.risk.highRisk, true);
+  assert.equal(highRiskPreview.body.risk.confirmRequired, true);
+  const unconfirmed = await call("POST", "/tribulation", { characterId: id, op: "start" }, token);
+  assert.equal(unconfirmed.status, 400);
+  assert.equal(snapshot.state.characters[id].tribulation, null);
+  const confirmed = await call("POST", "/tribulation", {
+    characterId: id, op: "start", confirm: true
+  }, token);
+  assert.equal(confirmed.status, 200, JSON.stringify(confirmed.body));
+  assert.equal(confirmed.body.tribulation.targetRealm, "化相");
+});
