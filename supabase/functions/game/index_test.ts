@@ -307,6 +307,69 @@ test("same childhood requestId replays a safe snapshot without repeating relatio
   assert.equal(snapshot.state.characters[characterId].location, afterTravel.location);
   assert.equal(snapshot.state.characters[characterId].personalTick, afterTravel.personalTick);
 
+  // 账号级角色创建缓存必须隔离：另一个账号复用相同requestId不能拿到前一账号的角色。
+  const otherCharacter = await call("POST", "/character", {
+    name: "另一账号角色", origin: "origin_mountain_orphan", requestId: "same-character-create"
+  }, otherLogin.body.token);
+  assert.equal(otherCharacter.status, 201, JSON.stringify(otherCharacter.body));
+  assert.notEqual(otherCharacter.body.character.id, characterId);
+
+  // 宗门任务重复提交：贡献与个人时间只能结算一次。
+  const cState = snapshot.state.characters[characterId];
+  cState.sect.member = true;
+  cState.sect.rank = "外门弟子";
+  cState.location = "栖霞门外院";
+  const sectBody = { characterId, op: "task", taskId: "sweep", requestId: "same-sect-task" };
+  const sectFirst = await call("POST", "/sect", sectBody, token);
+  assert.equal(sectFirst.status, 200, JSON.stringify(sectFirst.body));
+  const sectContribution = snapshot.state.characters[characterId].sect.contribution;
+  const sectTick = snapshot.state.characters[characterId].personalTick;
+  const sectReplay = await call("POST", "/sect", sectBody, token);
+  assert.equal(sectReplay.status, 200);
+  assert.equal(sectReplay.body.duplicate, true);
+  assert.equal(snapshot.state.characters[characterId].sect.contribution, sectContribution);
+  assert.equal(snapshot.state.characters[characterId].personalTick, sectTick);
+
+  // 寄售上架与NPC回收重复提交不能重复扣库存或发铜钱。
+  cState.inventory["青草"] = 5;
+  cState.copper = 50000;
+  const consignBody = { characterId, op: "consign", item: "青草", qty: 2, price: 10, requestId: "same-consign" };
+  const consignFirst = await call("POST", "/market", consignBody, token);
+  assert.equal(consignFirst.status, 200, JSON.stringify(consignFirst.body));
+  const consignmentId = consignFirst.body.consignment.id;
+  const grassAfterConsign = snapshot.state.characters[characterId].inventory["青草"];
+  const consignCount = snapshot.state.world.consignments.filter(x => x.characterId === characterId).length;
+  const consignReplay = await call("POST", "/market", consignBody, token);
+  assert.equal(consignReplay.status, 200);
+  assert.equal(consignReplay.body.duplicate, true);
+  assert.equal(snapshot.state.characters[characterId].inventory["青草"], grassAfterConsign);
+  assert.equal(snapshot.state.world.consignments.filter(x => x.characterId === characterId).length, consignCount);
+
+  const recycleBody = { characterId, op: "recycle", consignmentId, requestId: "same-recycle" };
+  const recycleFirst = await call("POST", "/market", recycleBody, token);
+  assert.equal(recycleFirst.status, 200, JSON.stringify(recycleFirst.body));
+  const copperAfterRecycle = snapshot.state.characters[characterId].copper;
+  const recycleReplay = await call("POST", "/market", recycleBody, token);
+  assert.equal(recycleReplay.status, 200);
+  assert.equal(recycleReplay.body.duplicate, true);
+  assert.equal(snapshot.state.characters[characterId].copper, copperAfterRecycle);
+
+  // 拍卖出价重复提交不能重复写竞价记录或改变最高价。
+  const auctionList = await call("POST", "/auction", { characterId, op: "list" }, token);
+  assert.equal(auctionList.status, 200, JSON.stringify(auctionList.body));
+  const availableLot = auctionList.body.lots.find(x => !x.ended);
+  assert.ok(availableLot, "test requires an active auction lot");
+  const bidBody = { characterId, op: "bid", lotId: availableLot.lotId,
+    amount: availableLot.currentPrice + 100, requestId: "same-auction-bid" };
+  const bidFirst = await call("POST", "/auction", bidBody, token);
+  assert.equal(bidFirst.status, 200, JSON.stringify(bidFirst.body));
+  const bidState = structuredClone(snapshot.state.world.auction.lots[availableLot.lotId]);
+  const bidReplay = await call("POST", "/auction", bidBody, token);
+  assert.equal(bidReplay.status, 200);
+  assert.equal(bidReplay.body.duplicate, true);
+  assert.deepEqual(snapshot.state.world.auction.lots[availableLot.lotId], bidState,
+    "auction replay must not append bids or rerun NPC counter-bid");
+
   // 存档与恢复也是有副作用的写操作：重复请求不得重复创建存档/恢复前备份。
   const saveBody = { characterId, name: "幂等测试存档", requestId: "same-save-request" };
   const saveFirst = await call("POST", "/save", saveBody, token);
