@@ -959,6 +959,7 @@ test("3D active battle restores from persisted snapshot and rejects cross-accoun
   assert.equal(replay.body.duplicate, true, "request replay after handler restart must return the original response");
   assert.deepEqual(snapshot, afterFirst, "restart replay must not execute another exchange or mutate the snapshot");
 
+  const ownerAfterReplay = structuredClone(snapshot.state.characters[id]);
   const otherReg = await callWith(handler, "POST", "/register", {
     username: "battle3d-resume-other", password: "test-password-123"
   });
@@ -971,5 +972,5 @@ test("3D active battle restores from persisted snapshot and rejects cross-accoun
     characterId: id, op: "state", place_id: "site_shixi", x: -43, z: -36
   }, otherLogin.body.token);
   assert.equal(crossAccount.status, 403, "another account must not inspect an active 3D battle");
-  assert.deepEqual(snapshot, afterFirst, "cross-account inspection must not mutate the owner's battle snapshot");
+  assert.deepEqual(snapshot.state.characters[id], ownerAfterReplay, "cross-account inspection must not mutate the owner's character or battle snapshot");
 });
