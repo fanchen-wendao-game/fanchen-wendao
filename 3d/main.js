@@ -945,7 +945,7 @@ function spawnCombatImpact(kind, x, z){
   };
   requestAnimationFrame(tick);
 }
-function spawnCombatDamageNumber(amount, x, z, critical=false) {
+function spawnCombatDamageNumber(amount, x, z, critical=false, target='monster') {
   const value = Math.max(0, Math.round(Number(amount) || 0));
   if (!value) return;
   const canvas = document.createElement('canvas');
@@ -953,7 +953,7 @@ function spawnCombatDamageNumber(amount, x, z, critical=false) {
   const ctx = canvas.getContext('2d');
   ctx.font = 'bold 66px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   ctx.lineWidth = 9; ctx.strokeStyle = 'rgba(30,20,16,.82)';
-  ctx.fillStyle = critical ? '#ffe18a' : '#fff2dc';
+  ctx.fillStyle = target === 'player' ? '#ff9b8c' : critical ? '#ffe18a' : '#fff2dc';
   ctx.strokeText('-' + value, 128, 56); ctx.fillText('-' + value, 128, 56);
   const texture = new THREE.CanvasTexture(canvas);
   const sprite = new THREE.Sprite(new THREE.SpriteMaterial({map:texture,transparent:true,depthTest:false}));
@@ -2024,6 +2024,7 @@ async function battleAct(action) {
   } else if (Number.isFinite(beforePlayerHp) && Number.isFinite(afterPlayerHp) && afterPlayerHp < beforePlayerHp) {
     setCharacterAssetState(playerMesh, 'hit');
     playerCombatPose = { type: 'hit', until: performance.now() + 720 };
+    spawnCombatDamageNumber(beforePlayerHp - afterPlayerHp, player.x, player.z, false, 'player');
   } else if (Number.isFinite(beforeMonsterHp) && Number.isFinite(afterMonsterHp) && afterMonsterHp < beforeMonsterHp) {
     // 主角动作已经播放；妖兽实际受击由服务端生态状态决定，不在此猜测妖兽身份。
   }
