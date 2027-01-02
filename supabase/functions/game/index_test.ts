@@ -891,9 +891,10 @@ test("3D ecology battle enforces spawn proximity, start replay, and dead-monster
   assert.ok(interrupted.body.events.some(event =>
     event.type === "forage_interrupted" && event.monster_id === "mon_qingjiao_slope"),
     "nearby player presence must interrupt an active feeding activity");
-  assert.equal(interruptedDeer.current_state,"flee");
-  assert.equal(interruptedDeer.forage_target_patch_id,null);
-  assert.equal(interruptedDeer.forage_progress,0);
+  const interruptedAfter = snapshot.state.characters[id].ecology.monsters.mon_qingjiao_slope;
+  assert.equal(interruptedAfter.current_state,"flee");
+  assert.equal(interruptedAfter.forage_target_patch_id,null);
+  assert.equal(interruptedAfter.forage_progress,0);
   assert.equal(snapshot.state.world.ecologyFood.food_slope.stock,slopeStockBeforeInterrupt,
     "interrupted feeding must not consume the reserved food unit");
 
