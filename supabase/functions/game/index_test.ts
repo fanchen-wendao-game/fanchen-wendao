@@ -1136,9 +1136,30 @@ test("3D ecology battle enforces spawn proximity, start replay, and dead-monster
       "wildlife predation must not alter player inventory");
   assert.ok(snapshot.state.characters[id].story.facts.some(fact=>fact.fact_id.includes("fact_ecology_predation_kill")),
     "a witnessed predation event must become a character-specific story fact");
-  assert.ok((snapshot.state.world.npcMemory.person_a_he||[]).some(memory=>
-    memory.characterId===id&&/捕食/.test(memory.text)),
-    "NPCs near the event must remember the predation they witnessed");
+  const directPredationMemory=(snapshot.state.world.npcMemory.person_a_he||[]).find(memory=>
+    memory.characterId===id&&memory.eventId?.includes("predation_kill"));
+  assert.ok(directPredationMemory&&directPredationMemory.source==="witness"&&directPredationMemory.confidence===1,
+    "the nearby NPC must retain this as a certain first-hand witness memory");
+  const predationFact=snapshot.state.characters[id].story.facts.find(fact=>
+    fact.fact_id.includes("fact_ecology_predation_kill"));
+  assert.ok(predationFact);
+  assert.ok(!(snapshot.state.characters[id].story.npcKnowledge.person_shen_yanshu||[]).includes(predationFact.fact_id),
+    "an NPC outside direct witness range must not receive factual knowledge");
+
+  // 经过传闻传播延迟后，邻近村民只会听闻；较远者只会根据痕迹推测。
+  const rumorTick=snapshot.state.world.tick+12;
+  snapshot.world_tick=rumorTick; snapshot.state.world.tick=rumorTick;
+  snapshot.state.characters[id].ecology.lastTickMs=Date.now()-1100;
+  const rumorStep=await call("POST","/ecology/tick",{characterId:id,place_id:"site_shixi",x:-20,z:16,dt:1},token);
+  assert.equal(rumorStep.status,200,JSON.stringify(rumorStep.body));
+  const shenRumors=(snapshot.state.world.npcMemory.person_shen_yanshu||[]).filter(memory=>
+    memory.characterId===id&&memory.eventId?.includes("predation_kill"));
+  assert.ok(shenRumors.some(memory=>memory.source==="hearsay"&&memory.confidence===0.58&&memory.heardFrom==="person_a_he"),
+    "a nearby second NPC may hear a delayed rumor from the witness, with reduced confidence");
+  assert.ok(shenRumors.some(memory=>memory.source==="inference"&&memory.confidence===0.28),
+    "an NPC outside witness and rumor range may only form a low-confidence inference from traces");
+  assert.ok(!(snapshot.state.characters[id].story.npcKnowledge.person_shen_yanshu||[]).includes(predationFact.fact_id),
+    "hearsay and inference must never be promoted to direct factual knowledge");
 
   // 第二次独立判定构造逃脱结果：高体力猎物挣脱扑击，不产生死亡或玩家掉落。
   const owlForEscape=snapshot.state.characters[id].ecology.monsters.mon_yehu_hill;
