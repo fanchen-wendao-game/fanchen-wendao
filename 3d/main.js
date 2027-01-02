@@ -2001,29 +2001,18 @@ function disposeAmbientWildlife(entry) {
 }
 function syncAmbientWildlife(population, foodPatches) {
   if(!population || !Array.isArray(population.populations)) return;
-  const patches=new Map((foodPatches||[]).map(p=>[p.id,p]));
+  const prototypes=new Map();
+  for(const entry of monsterMeshes.values()) if(entry.data?.species_id&&!prototypes.has(entry.data.species_id))
+    prototypes.set(entry.data.species_id,entry);
   const wanted=new Map();
-  let remaining=AMBIENT_WILDLIFE_LIMIT;
-  for(const species of population.populations) {
-    const prototype=[...monsterMeshes.values()].find(e=>e.data?.species_id===species.species_id);
-    if(!prototype) continue;
-    for(const habitat of species.habitats||[]) {
-      if(remaining<=0) break;
-      const patch=patches.get(habitat.id);
-      const populationCount=Math.max(0,Math.floor(Number(habitat.count)||0));
-      if(!patch || populationCount===0) continue;
-      const slots=Math.min(populationCount, populationCount>=9?2:1, remaining);
-      for(let i=0;i<slots;i++) {
-        const id=species.species_id+'@'+habitat.id+'@'+i;
-        const stage=i===1?'juvenile':'adult';
-        const angle=wildlifeStableUnit(id+':angle')*Math.PI*2;
-        const radius=1.2+wildlifeStableUnit(id+':radius')*2.8;
-        wanted.set(id,{id,speciesId:species.species_id,habitatId:habitat.id,stage,
-          homeX:patch.x+Math.cos(angle)*radius,homeZ:patch.z+Math.sin(angle)*radius,
-          angle,radius,prototype,parentId:i===1?species.species_id+'@'+habitat.id+'@0':null});
-        remaining--;
-      }
-    }
+  const individuals=Array.isArray(population.individuals)?population.individuals:[];
+  for(const individual of individuals.slice(0,AMBIENT_WILDLIFE_LIMIT)) {
+    const prototype=prototypes.get(individual.species_id);
+    if(!prototype||!Number.isFinite(individual.x)||!Number.isFinite(individual.z)) continue;
+    const stage=individual.life_stage==='juvenile'?'juvenile':individual.life_stage==='elder'?'elder':'adult';
+    wanted.set(individual.id,{id:individual.id,speciesId:individual.species_id,habitatId:individual.habitat_id,
+      stage,ageDays:individual.age_days,sex:individual.sex,homeX:individual.x,homeZ:individual.z,
+      prototype,parentId:Array.isArray(individual.parent_ids)?individual.parent_ids[0]:null});
   }
   for(const [id,entry] of ambientWildlifeMeshes) {
     if(!wanted.has(id)){disposeAmbientWildlife(entry);ambientWildlifeMeshes.delete(id);}
@@ -2037,15 +2026,21 @@ function syncAmbientWildlife(population, foodPatches) {
         if(Array.isArray(node.material)) node.material=node.material.map(m=>m.clone());
         else if(node.material) node.material=node.material.clone();
       });
-      const size=def.stage==='juvenile'?0.62:1;
+      const size=def.stage==='juvenile'?0.62:def.stage==='elder'?0.9:1;
       group.scale.multiplyScalar(size);
       group.position.set(def.homeX,heightAt(def.homeX,def.homeZ),def.homeZ);
       group.userData.ambientWildlife=true;
       scene.add(group);
-      entry={...def,group,phase:wildlifeStableUnit(id+':phase')*Math.PI*2,stage:def.stage};
+      entry={...def,group,phase:wildlifeStableUnit(id+':phase')*Math.PI*2};
       ambientWildlifeMeshes.set(id,entry);
     } else {
-      entry.homeX=def.homeX;entry.homeZ=def.homeZ;entry.radius=def.radius;
+      entry.homeX=def.homeX;entry.homeZ=def.homeZ;entry.parentId=def.parentId;
+      entry.ageDays=def.ageDays;entry.sex=def.sex;entry.habitatId=def.habitatId;
+      if(entry.stage!==def.stage) {
+        entry.stage=def.stage;
+        const base=entry.stage==='juvenile'?0.62:entry.stage==='elder'?0.9:1;
+        entry.group.scale.setScalar(base);
+      }
     }
   }
 }
