@@ -3094,6 +3094,7 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
               events.push({ type:'forage', monster_id:m.monster_id, resource:foodDef.resource, terrain:foodDef.terrain,
                 patch_id:target.id, patch_name:target.def.name, patch_x:target.def.x, patch_z:target.def.z,
                 patch_stock:target.state.stock, patch_max:target.state.max, count:m.forage_count });
+              m.waypoint = null; // 完成一次觅食后离开资源点，避免每秒重复消耗同一库存。
               if (target.state.stock <= 0) {
                 const next = chooseFoodPatch(m, foodDef, foodState);
                 events.push({ type:'forage_depleted', monster_id:m.monster_id, patch_id:target.id,
