@@ -3237,7 +3237,7 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
       }
       // 长期缺水/缺食才造成自然损伤；不是随机扣血，也不覆盖战斗中的伤害结算。
       const survivalStage = m.hydration <= 5 || m.satiety <= 5 ? 2 : m.hydration <= 15 || m.satiety <= 15 ? 1 : 0;
-      if (!m.aggro && !['flee','return','dead','gone','drink','seek_water','hunt_stalk','hunt_chase','hunt_pounce'].includes(m.current_state)) {
+      if (!m.aggro && !['flee','return','dead','gone','hunt_stalk','hunt_chase','hunt_pounce'].includes(m.current_state)) {
         if (survivalStage > 0) {
           m.hp = Math.max(0, m.hp - dt * (survivalStage === 2 ? 0.22 : 0.08));
           if (survivalStage > m.survival_stage) events.push({ type:'natural_injury', monster_id:m.monster_id, x:m.x, z:m.z,
