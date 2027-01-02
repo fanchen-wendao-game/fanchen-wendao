@@ -2178,6 +2178,9 @@ function applyEcology(eco) {
         else if (event.type==='mortality') showToast(event.species_name+'种群出现自然减员'+event.count+'只：'+event.detail);
         else if (event.type==='migration') showToast(event.species_name+'种群迁徙'+event.count+'只：'+event.detail);
         else if (event.type==='hunted') showToast(event.species_name+'遭到猎杀，当地种群数量减少');
+        else if (event.type==='predation') showToast(event.species_name+'被野外捕食者捕杀，附近留下遗骸');
+        else if (event.type==='predation_escape') showToast(event.species_name+'遭遇捕食追逐后成功逃脱');
+        else if (event.type==='scavenging') showToast('灰毛林獾正在取食妖兽遗骸，野外留下残骸痕迹');
         else if (event.type==='recolonize') showToast(event.species_name+'重新出现在恢复后的栖息地');
       }
       if (ecologyPopulationEventSeen.size>200) {
