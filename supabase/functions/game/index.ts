@@ -3478,7 +3478,8 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
     bindings[monsterId]=null;
     const event=pushEcologyPopulationEvent(pop,Math.floor(db.world.tick/96),speciesId,'hunted',1,
       `共享个体${individual.id}在${spawn?.habitat_id||habitatId}被猎杀；遗体留在现场并进入腐化周期`);
-    return {...event,individual_id:individual.id,corpse_id:corpseId};
+    event.individual_id=individual.id; event.corpse_id=corpseId;
+    return {...event};
   }
   function advanceEcologyCarcasses(day) {
     const corpses=db.world.ecologyCarcasses||[];
