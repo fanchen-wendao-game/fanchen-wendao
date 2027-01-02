@@ -2138,6 +2138,18 @@ function syncEcologyCarcasses(carcasses) {
     entry.group.scale.setScalar(corpse.state==='fresh'?1:corpse.state==='scavenged'?0.55:0.78);
   }
 }
+let npcBehaviorRefreshAt=0,npcBehaviorBusy=false;
+async function refreshNpcBehavior(force=false) {
+  if(!token||!characterId||npcBehaviorBusy||(!force&&Date.now()-npcBehaviorRefreshAt<30000)) return;
+  npcBehaviorBusy=true; npcBehaviorRefreshAt=Date.now();
+  try {
+    const r=await api('/world');
+    if(!r.j?.ok||!Array.isArray(r.j.npcs)) return;
+    const host=document.getElementById('ecoNpcBehavior'); if(!host) return;
+    const villagers=r.j.npcs.filter(npc=>npc.home==='石溪村');
+    host.innerHTML='<div class="eco-commission-head">村民动态 · '+villagers.length+'</div>'+villagers.map(npc=>`<div class="eco-npc"><b>${escapeEcoText(npc.name)} · ${escapeEcoText(npc.mood||'平静')}</b><span>${escapeEcoText(npc.activity||'日常活动')}</span><small>${escapeEcoText(npc.currentAction||npc.agenda||'按日程生活')}${npc.fear>0?' · 警戒 '+Math.round(npc.fear):''}</small></div>`).join('');
+  } finally { npcBehaviorBusy=false; }
+}
 let ecologyCommissionRefreshAt=0, ecologyCommissionBusy=false, ecologyCommissionData=[];
 async function refreshEcologyCommissions(force=false) {
   if(!token||!characterId||ecologyCommissionBusy||(!force&&Date.now()-ecologyCommissionRefreshAt<12000)) return;
@@ -2181,13 +2193,14 @@ function applyEcology(eco) {
         ${population.populations.map(p=>`<div class="eco-row" title="繁衍 ${p.births} · 自然减员 ${p.deaths} · 猎捕 ${p.hunted}"><span>${escapeEcoText(p.species_name)}</span><b>${p.count}/${p.capacity}</b></div>`).join('')}
         <div class="eco-total">迁徙累计 ${population.populations.reduce((sum,p)=>sum+p.migrants,0)} · 世界第${population.year}年</div>
         <div class="eco-total">场景野生个体展示 ${ambientWildlifeMeshes.size}/${AMBIENT_WILDLIFE_LIMIT}（幼兽会跟随成年个体）</div>
-        <div id="ecoCommissionList" class="eco-commission-list"><div class="eco-total">正在读取附近NPC委托…</div></div>`;
+        <div id="ecoCommissionList" class="eco-commission-list"><div class="eco-total">正在读取附近NPC委托…</div></div><div id="ecoNpcBehavior" class="eco-commission-list"><div class="eco-total">正在读取村民动态…</div></div>`;
     }
     if (ecologyPopulationSeason!==null && ecologyPopulationSeason!==population.season) {
       showToast('石溪村进入'+population.season_name+'季，野外资源与妖兽繁衍节律已变化');
     }
     ecologyPopulationSeason=population.season;
     refreshEcologyCommissions();
+    refreshNpcBehavior();
     const events=population.recentEvents||[];
     if (!ecologyPopulationInitialized) {
       for (const event of events) ecologyPopulationEventSeen.add(event.id);
