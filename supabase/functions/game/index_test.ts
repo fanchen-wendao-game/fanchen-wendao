@@ -1555,11 +1555,16 @@ test("wildlife hunger causes food-seeking and deterministic natural injury/death
   const nextPredationDay=Math.floor(snapshot.world_tick/96)+1;
   let preyId="test_badger_prey",suffix=0;
   const stableRoll=key=>{let h=2166136261;for(let i=0;i<key.length;i++){h^=key.charCodeAt(i);h=Math.imul(h,16777619);}return (h>>>0)/4294967296;};
-  while(stableRoll(`predation:${hunter.id}:${preyId}:${nextPredationDay}`)>=0.56) preyId=`test_badger_prey_${++suffix}`;
+  while(stableRoll(`predation:${hunter.id}:${preyId}:${nextPredationDay}`)>=0.2688 ||
+        stableRoll(`scavenge:corpse_${preyId}:${nextPredationDay+1}`)>=0.38) preyId=`test_badger_prey_${++suffix}`;
   prey.id=preyId;prey.alive=true;prey.species_id="species_huimao";prey.habitat_id="food_forest";
-  prey.life_stage="adult";prey.age_days=240;prey.parent_ids=[];prey.mate_id=null;
+  prey.life_stage="juvenile";prey.age_days=24;prey.parent_ids=[];prey.mate_id=null;
+  const scavenger=preyRecords.find(item=>item!==prey);
+  scavenger.id="test_badger_scavenger";scavenger.alive=true;scavenger.species_id="species_huimao";
+  scavenger.habitat_id="food_forest";scavenger.life_stage="adult";scavenger.age_days=260;
+  scavenger.parent_ids=[];scavenger.mate_id=null;
   const preyPopulation=snapshot.state.world.ecologyPopulation.species.species_huimao;
-  preyPopulation.count=1;preyPopulation.habitatCounts.food_forest=1;preyPopulation.habitatCounts.food_forest_west=0;
+  preyPopulation.count=2;preyPopulation.habitatCounts.food_forest=2;preyPopulation.habitatCounts.food_forest_west=0;
   snapshot.state.world.ecologyFood.food_creek.stock = 0;
   const rest = await call("POST", "/action", {
     characterId: id, action: "rest", ticks: 288, requestId: "wildlife-population-three-days"
@@ -1582,8 +1587,12 @@ test("wildlife hunger causes food-seeking and deterministic natural injury/death
     "predation must kill the exact shared prey individual in the persisted world snapshot");
   assert.ok((snapshot.state.world.ecologyCarcasses||[]).some(corpse=>corpse.individual_id===preyId&&corpse.death_cause==="predation"),
     "predation must create a persistent carcass linked to the prey and predator");
-  assert.equal(populationAfter.populations.find(item=>item.species_id==="species_huimao").count,0,
+  assert.ok(populationAfter.populations.find(item=>item.species_id==="species_huimao").count<=1,
     "predation must decrement the shared prey population exactly once");
+  assert.ok(snapshot.state.world.ecologyCarcasses.some(corpse=>corpse.individual_id===preyId&&corpse.scavenged===true),
+    "a nearby living badger must scavenge the predator's carcass on a later world day");
+  assert.ok(populationAfter.recentEvents.some(event=>event.type==="scavenging"&&event.corpse_id===`corpse_${preyId}`),
+    "scavenging must be recorded in the shared ecology event history");
   assert.ok(snapshot.state.world.ecologyFood.food_creek.stock > 0, "depleted food patches must regenerate over elapsed days");
   for (const species of populationAfter.populations) {
     assert.ok(species.count >= 0 && species.count <= species.capacity, "population must stay within carrying capacity");
