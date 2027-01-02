@@ -3280,6 +3280,11 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
         if(item.mate_id&&!live.some(x=>x.id===item.mate_id&&x.alive!==false)) item.mate_id=null;
         if(item.pregnant_until_day!==null&&item.pregnant_until_day<=day) item.pregnant_until_day=null;
       }
+      for(const female of live.filter(x=>x.sex==='female'&&x.mate_id&&x.pregnant_until_day===null&&
+        day>=(x.breeding_cooldown_until||0))) {
+        const male=live.find(x=>x.id===female.mate_id);
+        female.mate_id=null;if(male) male.mate_id=null;
+      }
       const season=ecologySeason(day), food=ensureEcologyFood();
       const foodRatio=rule.patches.reduce((sum,id)=>sum+food[id].stock,0)/
         Math.max(1,rule.patches.reduce((sum,id)=>sum+ECOLOGY_FOOD_PATCHES[id].max,0));
@@ -3370,8 +3375,10 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
         const preyPressure=speciesId==='species_huimao'?(pop.species.species_yehu?.count||0)/Math.max(1,p.count):0;
         const predatorStress=speciesId==='species_yehu'&&prey<4?0.025:0;
         const climateBreeding=(season.breeding*(speciesId==='species_xilin'&&season.id==='winter'?0.7:1));
-        const expectedBirths=d%3===0&&foodRatio>0.32
-          ? p.count*rule.birthRate*climateBreeding*foodRatio*3 : 0;
+        const readyPregnancies=(db.world.ecologyIndividuals?.bySpecies?.[speciesId]||[])
+          .filter(item=>item.alive!==false&&item.sex==='female'&&item.pregnant_until_day!==null&&item.pregnant_until_day<=d).length;
+        const expectedBirths=d%3===0&&foodRatio>0.32&&readyPregnancies>0
+          ? Math.min(readyPregnancies,p.count*rule.birthRate*climateBreeding*foodRatio*3) : 0;
         let births=Math.floor(expectedBirths);
         if (ecologyStableRoll(`birth:${speciesId}:${d}`)<expectedBirths-births) births++;
         births=Math.min(births,Math.max(0,rule.capacity-p.count));
