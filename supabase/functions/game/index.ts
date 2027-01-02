@@ -2806,14 +2806,30 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
 
   // ---------- 第四步：妖兽生态 + 3D战斗（复用 playerCombatStats/BEASTS/BEAST_SKILLS/掉落衰减/败北规则，不另起公式） ----------
   // 数值初始平衡待胡确认。生态状态按角色存档隔离（公共世界共享生态待世界实例层，当前不冒充多人共享）。
-  const MONSTER_STATES = ['rest','roam','forage','alert','detected','approach','attack','hurt','flee','dead','gone','return'];
-  const MONSTER_TRANSITIONS = { rest:['roam','forage','alert','detected','flee','hurt','dead'], roam:['forage','rest','alert','detected','hurt','flee','dead'],
-    forage:['roam','rest','alert','detected','flee','hurt','dead'], alert:['detected','roam','forage','flee','hurt','dead'],
+  const MONSTER_STATES = ['rest','roam','forage','seek_water','drink','alert','detected','approach','attack','hurt','flee','dead','gone','return'];
+  const MONSTER_TRANSITIONS = { rest:['roam','forage','seek_water','alert','detected','flee','hurt','dead'], roam:['forage','rest','seek_water','alert','detected','hurt','flee','dead'],
+    forage:['roam','rest','seek_water','alert','detected','flee','hurt','dead'], seek_water:['drink','forage','roam','rest','alert','flee','hurt','dead'],
+    drink:['seek_water','forage','rest','alert','flee','hurt','dead'], alert:['detected','roam','forage','seek_water','flee','hurt','dead'],
     detected:['approach','attack','flee','alert','return','dead'], approach:['attack','detected','flee','return','hurt','dead'],
     attack:['approach','hurt','flee','dead','return'], hurt:['attack','approach','flee','dead','return'],
-    flee:['return','roam','forage','dead'], return:['roam','forage','rest','alert','dead'], dead:['gone'], gone:['roam','forage','rest'] };
+    flee:['return','roam','forage','dead'], return:['roam','forage','rest','seek_water','alert','dead'], dead:['gone'], gone:['roam','forage','rest'] };
   const SAFE_ZONE = { minX:-26, maxX:26, minZ:-24, maxZ:20 }; // 村庄安全区：高危险妖兽不入，追击到界脱战
   const inSafeZone = (x,z) => x>=SAFE_ZONE.minX && x<=SAFE_ZONE.maxX && z>=SAFE_ZONE.minZ && z<=SAFE_ZONE.maxZ;
+  // 共享饮水点位：靠近溪岸/山泉，不把深水区当作可通行地面。
+  const ECOLOGY_WATER_POINTS = {
+    water_creek_n:{ name:'北溪浅滩', x:-40, z:-36, habitat:'北溪岸' },
+    water_creek_s:{ name:'南溪浅滩', x:-40, z:46, habitat:'南溪岸' },
+    water_forest:{ name:'林间山泉', x:48, z:-48, habitat:'东侧林地' },
+    water_field:{ name:'田边水洼', x:54, z:52, habitat:'东南田埂' },
+    water_mine:{ name:'矿道外泉眼', x:-54, z:-54, habitat:'旧矿道外' },
+    water_hill:{ name:'后山石涧', x:28, z:-66, habitat:'后山密林' }
+  };
+  function chooseWaterPoint(m) {
+    const species=MONSTER_SPECIES[m.species_id];
+    return Object.entries(ECOLOGY_WATER_POINTS).map(([id,def])=>({
+      id,def,path:findMonsterFoodPath(m.x,m.z,def.x,def.z,species)
+    })).filter(p=>p.path).sort((a,b)=>a.path.length-b.path.length)[0] || null;
+  }
   // 物种定义（全字段）；溪鳞兽沿用 BEASTS['石溪村'] hp/atk/drop/copper 与 BEAST_SKILLS 溪纹缠绕
   const MONSTER_SPECIES = {
     species_xilin: { species_id:'species_xilin', monster_name:'溪鳞兽', realm:'引灵', level:2,
@@ -2903,7 +2919,8 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
           current_state: def.activity_period === 'night' ? 'rest' : 'forage',
           x:sp.x, z:sp.z, home_x:sp.x, home_z:sp.z, heading:0, hp:def.attributes.hp, maxHp:def.attributes.hp,
           alert:0, aggro:false, known_level:0, observed:false, identified:false,
-          defeated_count:0, last_outcome:null, respawn_at_tick:null, waypoint:null, state_since_tick:db.world.tick };
+          defeated_count:0, last_outcome:null, respawn_at_tick:null, waypoint:null, state_since_tick:db.world.tick,
+          hydration:100, target_water_id:null, water_path:[], drink_progress:0, last_drink_tick:null };
       }
       // 旧版本存档可能缺字段或残留未知状态；只修复结构异常，不重置有效的生态进度。
       const m = e.monsters[sp.monster_id];
@@ -2931,6 +2948,11 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
         ? m.target_food_patch_id : null;
       m.food_retry_tick = Number.isFinite(m.food_retry_tick) ? m.food_retry_tick : 0;
       m.food_path = Array.isArray(m.food_path) ? m.food_path.filter(p => Number.isFinite(p?.x) && Number.isFinite(p?.z)).slice(0,120) : [];
+      m.hydration = Number.isFinite(m.hydration) ? Math.max(0,Math.min(100,m.hydration)) : 100;
+      m.target_water_id = typeof m.target_water_id === 'string' && ECOLOGY_WATER_POINTS[m.target_water_id] ? m.target_water_id : null;
+      m.water_path = Array.isArray(m.water_path) ? m.water_path.filter(p => Number.isFinite(p?.x) && Number.isFinite(p?.z)).slice(0,120) : [];
+      m.drink_progress = Number.isFinite(m.drink_progress) ? Math.max(0,Math.min(3,m.drink_progress)) : 0;
+      m.last_drink_tick = Number.isFinite(m.last_drink_tick) ? m.last_drink_tick : null;
       if (!m.waypoint || !Number.isFinite(m.waypoint.x) || !Number.isFinite(m.waypoint.z)) m.waypoint = null;
       if (m.current_state === 'dead' || m.current_state === 'gone') {
         m.hp = 0;
@@ -3119,11 +3141,24 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
       const night = isNightTick();
       const active = def.activity_period === 'night' ? night : !night;
       // 昼夜休息只冻结日常游荡；逃跑和返巢属于已触发的生态行为，不应因进入休息时段而卡住。
-      if (!active && !m.aggro && distP > def.detection_range
-        && !['flee','return'].includes(m.current_state)) {
+      if (!active && !m.aggro && m.hydration > 25 && distP > def.detection_range
+        && !['flee','return','seek_water','drink'].includes(m.current_state)) {
         setMonsterState(m, 'rest'); continue;
       } // 休息中被接近会惊醒
       if (m.current_state === 'rest') setMonsterState(m, 'forage');
+      // 饮水需求按服务端dt持续累积；战斗/追逃期间不强制打断，脱离危险后再寻找最近可达水源。
+      if (!m.aggro && !['flee','return','dead','gone','drink','seek_water'].includes(m.current_state)) {
+        m.hydration = Math.max(0, m.hydration - dt * 0.08);
+        if (m.hydration <= 25) {
+          const water = chooseWaterPoint(m);
+          if (water) {
+            m.target_water_id = water.id; m.water_path = water.path;
+            m.waypoint = water.path[0] || { x:water.def.x, z:water.def.z };
+            setMonsterState(m, 'seek_water');
+            events.push({ type:'seek_water', monster_id:m.monster_id, water_id:water.id, water_name:water.def.name });
+          }
+        }
+      }
       // 感知：警戒圈先 alert，侦测圈确认 detected；玩家在安全区内不追入
       if (playerPos && !inSafeZone(playerPos.x, playerPos.z)) {
         if (distP <= def.detection_range) {
@@ -3159,6 +3194,33 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
       } else if (m.current_state === 'return') {
         if (distHome < 1.5) { m.hp = Math.min(m.maxHp, m.hp + Math.ceil(m.maxHp * 0.25)); setMonsterState(m, 'forage'); }
         else moveMonsterToward(m, m.home_x, m.home_z, def.movement_speed, dt);
+      } else if (m.current_state === 'seek_water') {
+        const target = m.target_water_id && ECOLOGY_WATER_POINTS[m.target_water_id];
+        if (!target) {
+          const next = chooseWaterPoint(m);
+          if (next) { m.target_water_id=next.id; m.water_path=next.path; m.waypoint=next.path[0] || {x:next.def.x,z:next.def.z}; }
+          else { m.hydration=Math.max(20,m.hydration); m.target_water_id=null; m.water_path=[]; setMonsterState(m,'forage'); }
+        } else if (Math.hypot(target.x-m.x,target.z-m.z) <= 1.5) {
+          m.waypoint=null; m.water_path=[]; m.drink_progress=0;
+          setMonsterState(m,'drink');
+          events.push({ type:'drink_start', monster_id:m.monster_id, water_id:m.target_water_id, water_name:target.name });
+        } else {
+          if (!m.waypoint || Math.hypot(m.waypoint.x-m.x,m.waypoint.z-m.z)<1.2) {
+            if (m.water_path.length) m.water_path.shift();
+            m.waypoint=m.water_path[0] || {x:target.x,z:target.z};
+          }
+          moveMonsterToward(m,m.waypoint.x,m.waypoint.z,def.movement_speed*0.72,dt);
+        }
+      } else if (m.current_state === 'drink') {
+        m.drink_progress = Math.min(3,m.drink_progress + dt);
+        if (m.drink_progress >= 3) {
+          m.hydration=100; m.last_drink_tick=db.world.tick; m.drink_progress=0;
+          const water=ECOLOGY_WATER_POINTS[m.target_water_id];
+          events.push({ type:'drink', monster_id:m.monster_id, water_id:m.target_water_id,
+            water_name:water?.name || '水源', hydration:m.hydration });
+          m.target_water_id=null; m.water_path=[]; m.waypoint=null;
+          setMonsterState(m,active?'forage':'rest');
+        }
       } else if (['roam','forage'].includes(m.current_state)) {
         const profile = monsterRoamProfile(def);
         const weatherProfile = ecologyWeatherForSpecies(m.species_id);
@@ -3242,6 +3304,8 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
       current_state:m.current_state, dist: dist === null ? null : +dist.toFixed(1),
       known_level:m.known_level, visual:def.visual, collision_r:def.visual.collision_r,
       weather_behavior:ecologyWeatherForSpecies(m.species_id).hint,
+      hydration:Math.round(m.hydration), water_target:m.target_water_id ? ECOLOGY_WATER_POINTS[m.target_water_id]?.name || null : null,
+      water_route_remaining:Array.isArray(m.water_path) ? m.water_path.length : 0,
       forage_target:m.target_food_patch_id ? ECOLOGY_FOOD_PATCHES[m.target_food_patch_id]?.name || null : null,
       forage_route_remaining:Array.isArray(m.food_path) ? m.food_path.length : 0,
       hp_state: m.current_state === 'dead' ? 'dead' : m.hp / m.maxHp > 0.66 ? '完好' : m.hp / m.maxHp > 0.33 ? '受伤' : '重伤' };
@@ -3268,6 +3332,7 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
       })),
       foodWeather:AMBIENT_EVENTS.filter(e => ['rain_shixi','dry_wind'].includes(e.id) &&
         ((db.world.tick + e.offset) % e.period) < e.duration).map(e => ({ id:e.id, name:e.name, effect:e.effect })),
+      waterPoints:Object.entries(ECOLOGY_WATER_POINTS).map(([id,p])=>({id,...p})),
       battle3d: e.battle3d ? battle3dView(c) : null,
       dropLog: e.dropLog.slice(-20), encounterLog: e.encounterLog.slice(-20) };
   }
