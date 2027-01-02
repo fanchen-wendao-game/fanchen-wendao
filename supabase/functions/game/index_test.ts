@@ -1513,6 +1513,15 @@ test("wildlife hunger causes food-seeking and deterministic natural injury/death
   const initial = await handler({ method:"GET", pathname:"/ecology", headers:{ "x-forwarded-for":"127.0.0.1", authorization:`Bearer ${login.body.token}` }, query:new URLSearchParams({ characterId:id }) });
   assert.equal(initial.status, 200, JSON.stringify(initial.body));
   const populationBefore = initial.body.ecology.population;
+  assert.ok(Array.isArray(populationBefore.individuals), "shared ecology must expose stable individual wildlife records");
+  assert.equal(populationBefore.individuals.length, populationBefore.populations.reduce((sum, species) => sum + species.count, 0),
+    "one persistent individual record must exist for every living population member");
+  assert.equal(new Set(populationBefore.individuals.map(item => item.id)).size, populationBefore.individuals.length,
+    "wildlife individual IDs must be unique");
+  assert.ok(populationBefore.individuals.every(item => ["juvenile", "adult", "elder"].includes(item.life_stage)),
+    "every individual must have a valid lifecycle stage");
+  const trackedWildlifeId = populationBefore.individuals[0]?.id;
+  const trackedWildlifeAge = populationBefore.individuals[0]?.age_days;
   assert.equal(populationBefore.season, "spring");
   assert.ok(populationBefore.populations.length >= 6, "shared ecology must expose all configured species populations");
   const xilinBefore = populationBefore.populations.find(p => p.species_id === "species_xilin");
@@ -1528,6 +1537,11 @@ test("wildlife hunger causes food-seeking and deterministic natural injury/death
   assert.equal(afterRest.status, 200, JSON.stringify(afterRest.body));
   const populationAfter = afterRest.body.ecology.population;
   assert.ok(populationAfter.day >= populationBefore.day + 3, "world-time advancement must process every elapsed ecology day");
+  const agedWildlife = populationAfter.individuals.find(item => item.id === trackedWildlifeId);
+  assert.ok(agedWildlife && agedWildlife.age_days >= trackedWildlifeAge + 3,
+    "the same shared individual must age as world days pass");
+  assert.equal(populationAfter.individuals.length, populationAfter.populations.reduce((sum, species) => sum + species.count, 0),
+    "individual records must remain aligned with aggregate population counts");
   assert.ok(snapshot.state.world.ecologyFood.food_creek.stock > 0, "depleted food patches must regenerate over elapsed days");
   for (const species of populationAfter.populations) {
     assert.ok(species.count >= 0 && species.count <= species.capacity, "population must stay within carrying capacity");
