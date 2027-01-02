@@ -143,7 +143,7 @@ export function animateMonster(m, state, speed, dt, t) {
   const headPitch = state === 'forage' ? 0.55 + Math.sin(t * 1.8) * 0.18
     : state === 'seek_water' ? -0.12 + Math.sin(t * 2.1) * 0.08
     : state === 'drink' ? 0.82 + Math.sin(t * 4.2) * 0.12
-    : state === 'alert' || state === 'detected' ? -0.28
+    : state === 'alert' || state === 'territory_alert' || state === 'detected' ? -0.28
     : state === 'attack' ? attackHead
     : state === 'rest' ? 0.38 : state === 'hurt' ? -0.42 : state === 'dead' ? 0.72 : 0.02;
   m.head.rotation.x += (headPitch - m.head.rotation.x) * Math.min(1, safeDt * (attackStrike ? 18 : 9));
