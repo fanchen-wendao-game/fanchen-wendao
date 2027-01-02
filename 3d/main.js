@@ -1862,7 +1862,16 @@ function applyEcology(eco) {
   for (const m of eco.monsters || []) {
     const e = monsterMeshes.get(m.monster_id); if (!e) continue;
     const previousState = e.data?.current_state;
-    e.speed = Math.hypot(m.x - e.data.x, m.z - e.data.z);
+    const respawned = (previousState === 'dead' || previousState === 'gone') &&
+      !['dead', 'gone'].includes(m.current_state);
+    if (respawned) {
+      // 服务端确认刷新后直接回到栖息地出生点，不让新生妖兽从旧尸体位置滑行回家。
+      e.mesh.group.position.set(m.x, heightAt(m.x, m.z), m.z);
+      e.mesh.group.rotation.y = m.heading || 0;
+      e.speed = 0;
+    } else {
+      e.speed = Math.hypot(m.x - e.data.x, m.z - e.data.z);
+    }
     if (m.current_state !== previousState) {
       if (m.current_state === 'hurt') {
         e.animOverride = 'hurt';
@@ -1894,6 +1903,10 @@ async function ecologyTick(now) {
         else if (ev.type === 'alert') showToast('附近妖兽警觉起来了');
         else if (ev.type === 'flee') showToast('妖兽受惊逃离');
         else if (ev.type === 'deaggro') showToast('妖兽放弃追击，返回栖息地');
+        else if (ev.type === 'respawn') {
+          const name = monsterMeshes.get(ev.monster_id)?.data?.monster_name || '妖兽';
+          showToast(name + '已在原栖息地重新出现');
+        }
       }
       if (r.j.taskUpdate) { showToast('已避开妖兽安全通过'); loadStory(); }
     }
