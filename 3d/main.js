@@ -2023,6 +2023,10 @@ async function ecologyTick(now) {
         else if (ev.type === 'alert') showToast('附近妖兽警觉起来了');
         else if (ev.type === 'flee') showToast('妖兽受惊逃离');
         else if (ev.type === 'deaggro') showToast('妖兽放弃追击，返回栖息地');
+        else if (ev.type === 'forage_start') {
+          const name = monsterMeshes.get(ev.monster_id)?.data?.monster_name || '妖兽';
+          showToast(name + '抵达' + (ev.patch_name || '觅食点') + '，开始进食（约' + ev.duration + '秒）');
+        }
         else if (ev.type === 'forage') {
           const name = monsterMeshes.get(ev.monster_id)?.data?.monster_name || '妖兽';
           showToast(name + '正在' + (ev.terrain || '栖息地') + '觅食：' + ev.resource +
