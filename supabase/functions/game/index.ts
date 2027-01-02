@@ -3132,7 +3132,7 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
       else thirst*=0.88;
     }
     if (dry) {
-      if (speciesId==='species_qingjiao') { speed*=0.86; forage-=0.16; thirst*=1.28; hints.push('旱风使草坡补给减少，活动趋于谨慎'); }
+      if (speciesId==='species_qingjiao') { speed*=0.86; forage-=0.16; thirst*=1.28; hints.push('旱风使草坡觅食减少，活动趋于谨慎'); }
       else if (speciesId==='species_heimane') { speed*=0.9; forage-=0.12; thirst*=1.28; hints.push('旱风使田埂根茎补给减少'); }
       else thirst*=1.16;
     }
