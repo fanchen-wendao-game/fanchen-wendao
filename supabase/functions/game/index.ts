@@ -3524,7 +3524,9 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
         }
       }
       const dailyBirths=Object.fromEntries(Object.entries(pop.species).map(([id,p])=>[id,Math.max(0,(p.births||0)-(birthsBefore[id]||0))]));
-      advanceWildlifeIndividuals(d,dailyBirths);\n      advanceWildlifePredation(d);\n      advanceWildlifeScavenging(d);
+      advanceWildlifeIndividuals(d,dailyBirths);
+      advanceWildlifePredation(d);
+      advanceWildlifeScavenging(d);
     }
     pop.lastProcessedDay=day;
     pop.currentSeason=ecologySeason(day).id;
