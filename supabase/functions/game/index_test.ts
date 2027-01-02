@@ -820,6 +820,9 @@ test("3D ecology battle enforces spawn proximity, start replay, and dead-monster
     m.aggro = false;
     m.x = m.home_x; m.z = m.home_z;
   }
+  const foodBefore = structuredClone(snapshot.state.world.ecologyFood);
+  assert.ok(foodBefore && foodBefore.food_creek && foodBefore.food_forest,
+    "shared world food patches must be initialized before ecology consumes them");
   const patrol = await call("POST", "/ecology/tick", {
     characterId: id, place_id: "site_shixi", x: -20, z: 16, dt: 1
   }, token);
@@ -851,6 +854,11 @@ test("3D ecology battle enforces spawn proximity, start replay, and dead-monster
     assert.equal(event.resource, resource, id + " must use its species-specific diet");
     assert.equal(ecologyMonsters[id].forage_count, 1, "one completed feeding point increments ecology count once");
     assert.equal(ecologyMonsters[id].last_forage_resource, resource);
+    assert.equal(snapshot.state.world.ecologyFood[event.patch_id].stock,
+      foodBefore[event.patch_id].stock - 1, "a completed feeding event must consume one shared food unit");
+    assert.ok(patrol.body.ecology.foodPatches.some(patch =>
+      patch.id === event.patch_id && patch.stock === snapshot.state.world.ecologyFood[event.patch_id].stock),
+      "ecology response must expose the updated shared patch stock");
   }
   assert.ok(!forageEvents.some(event => event.monster_id === "mon_yehu_hill"),
     "nocturnal species must not forage during daytime rest");
