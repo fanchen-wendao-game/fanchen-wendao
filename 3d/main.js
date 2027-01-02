@@ -1840,6 +1840,7 @@ function showBattleResult(title, outcome, drops, resume='', witnesses=[]) {
 
 // ---- 第四步：妖兽生态同步 / 遭遇 / 3D战斗面板（服务端权威，游客只看不结算）----
 const monsterMeshes = new Map(); // monster_id -> {mesh,data,tx,tz,speed}
+const ecologyFoodMeshes = new Map(); // shared world food patches rendered as persistent terrain objects
 let ecologyState = null, battleState = null, nearestMonster = null, encounterCooldownUntil = 0;
 const battleEl = document.getElementById('battle');
 async function loadEcologyMeta() {
@@ -1856,9 +1857,77 @@ async function loadEcologyMeta() {
     }
   } catch { /* 服务端未连：无妖兽明示于状态栏，不冒充 */ }
 }
+function makeEcologyFoodVisual(patch) {
+  const group = new THREE.Group();
+  const type = patch.id.split('_')[1];
+  const make = (geometry, color, x, y, z, sx=1, sy=1, sz=1) => {
+    const material = new THREE.MeshStandardMaterial({ color, roughness:0.88, metalness:0.02 });
+    const mesh = new THREE.Mesh(geometry, material);
+    mesh.position.set(x,y,z); mesh.scale.set(sx,sy,sz); mesh.castShadow = true; mesh.receiveShadow = true;
+    mesh.userData.baseColor = color; group.add(mesh); return mesh;
+  };
+  const stem = new THREE.CylinderGeometry(0.045,0.075,0.62,7);
+  const leaf = new THREE.IcosahedronGeometry(0.22,1);
+  if (type === 'creek') {
+    for (let i=0;i<5;i++) {
+      const a=i*1.256, x=Math.cos(a)*0.34, z=Math.sin(a)*0.34;
+      make(stem,0x789b58,x,0.34,z,0.75,1+((i%2)*0.2),0.75);
+      const blade=make(new THREE.ConeGeometry(0.13,0.72,6),0x5d9a76,x*1.4,0.53,z*1.4,0.75,1,0.55);
+      blade.rotation.z=Math.cos(a)*0.45; blade.rotation.x=Math.sin(a)*0.35;
+    }
+    make(new THREE.SphereGeometry(0.25,10,8),0x78a99b,0,0.08,0,1.5,0.22,1.1);
+  } else if (type === 'forest') {
+    for (let i=0;i<4;i++) {
+      const x=(i-1.5)*0.22,z=(i%2?0.18:-0.18);
+      make(new THREE.CylinderGeometry(0.055,0.07,0.28,8),0xe6d6b7,x,0.14,z,1,1,1);
+      make(new THREE.SphereGeometry(0.18,10,8),[0xb87955,0xc99b62,0x9e7658,0xc17d62][i],x,0.32,z,1.25,0.72,1.1);
+      make(leaf,0x67864d,x+0.1,0.12,z+0.16,0.72,0.5,0.72);
+    }
+  } else if (type === 'mine') {
+    for (let i=0;i<5;i++) {
+      const a=i*1.256;
+      make(new THREE.DodecahedronGeometry(0.24+(i%2)*0.1,0),[0x8d9991,0x687d78,0xa1a79a][i%3],
+        Math.cos(a)*0.28,0.2+(i%2)*0.12,Math.sin(a)*0.28,0.85,1.15,0.9);
+    }
+    make(new THREE.OctahedronGeometry(0.16,0),0x9bb9a9,0,0.43,0,0.8,1.5,0.8);
+  } else {
+    for (let i=0;i<7;i++) {
+      const a=i*0.897, r=0.18+(i%3)*0.09, x=Math.cos(a)*r, z=Math.sin(a)*r;
+      const blade=make(new THREE.ConeGeometry(0.13,0.66+(i%2)*0.18,6),
+        type==='field'?0x79924b:0x6d984f,x,0.32,z,0.72,1,0.72);
+      blade.rotation.z=Math.cos(a)*0.3; blade.rotation.x=Math.sin(a)*0.3;
+    }
+    for(let i=0;i<3;i++) make(new THREE.SphereGeometry(0.065,8,6),[0xd8c16d,0xe6d9a0,0xb8c879][i],
+      (i-1)*0.22,0.56,((i%2)-0.5)*0.28,1,0.8,1);
+  }
+  group.position.set(patch.x,heightAt(patch.x,patch.z),patch.z);
+  group.userData.patchId = patch.id;
+  scene.add(group);
+  return group;
+}
+function updateEcologyFoodPatches(patches) {
+  for (const patch of patches || []) {
+    if (!Number.isFinite(patch.x) || !Number.isFinite(patch.z)) continue;
+    let group = ecologyFoodMeshes.get(patch.id);
+    if (!group) { group = makeEcologyFoodVisual(patch); ecologyFoodMeshes.set(patch.id,group); }
+    const ratio = patch.max > 0 ? Math.max(0,Math.min(1,patch.stock/patch.max)) : 0;
+    group.position.y = heightAt(patch.x,patch.z);
+    group.scale.setScalar(0.68 + ratio*0.32);
+    group.traverse(node => {
+      if (!node.isMesh || !node.material?.color) return;
+      const base = node.userData.baseColor ?? 0x82906d;
+      node.material.color.setHex(ratio <= 0 ? 0x625f4f : base);
+      node.material.opacity = ratio <= 0 ? 0.78 : 1;
+      node.material.transparent = ratio <= 0;
+    });
+    group.userData.stock = patch.stock;
+    group.userData.max = patch.max;
+  }
+}
 function applyEcology(eco) {
   if (!eco) return;
   ecologyState = eco;
+  updateEcologyFoodPatches(eco.foodPatches);
   for (const m of eco.monsters || []) {
     const e = monsterMeshes.get(m.monster_id); if (!e) continue;
     const previousState = e.data?.current_state;
@@ -1910,7 +1979,8 @@ async function ecologyTick(now) {
         }
         else if (ev.type === 'forage_depleted') {
           const name = monsterMeshes.get(ev.monster_id)?.data?.monster_name || '妖兽';
-          showToast(name + '发现' + (ev.patch_name || '食物带') + '暂时枯竭，正在寻找其他食物');
+          showToast(name + '发现' + (ev.patch_name || '食物带') + '暂时枯竭' +
+            (ev.next_patch_id ? '，正迁往其他觅食点' : '，附近暂时没有可用食物'));
         }
         else if (ev.type === 'respawn') {
           const name = monsterMeshes.get(ev.monster_id)?.data?.monster_name || '妖兽';
