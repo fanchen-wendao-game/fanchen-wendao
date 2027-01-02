@@ -3117,15 +3117,26 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
   function ecologyWeatherForSpecies(speciesId) {
     const rain = AMBIENT_EVENTS.some(e => e.id === 'rain_shixi' && ((db.world.tick + e.offset) % e.period) < e.duration);
     const dry = AMBIENT_EVENTS.some(e => e.id === 'dry_wind' && ((db.world.tick + e.offset) % e.period) < e.duration);
-    if (rain && speciesId === 'species_xilin')
-      return { speed:1.12, forage:0.10, thirst:0.055, hint:'润雨使溪滩觅食更活跃，饮水需求降低' };
-    if (rain && speciesId === 'species_huimao')
-      return { speed:1.06, forage:0.08, thirst:0.06, hint:'雨后林下菌果更易寻觅，饮水需求降低' };
-    if (dry && speciesId === 'species_qingjiao')
-      return { speed:0.86, forage:-0.16, thirst:0.12, hint:'旱风使草坡觅食减少、饮水需求上升，活动趋于谨慎' };
-    if (dry && speciesId === 'species_heimane')
-      return { speed:0.9, forage:-0.12, thirst:0.12, hint:'旱风使田埂根茎补给减少、饮水需求上升' };
-    return { speed:1, forage:0, thirst:rain?0.06:dry?0.12:0.08, hint:null };
+    const season=ecologySeason(Math.floor(db.world.tick/96));
+    const seasonal={
+      spring:{speed:1.04,forage:0.08,thirst:0.075,hint:'春季草木复苏，野外觅食条件转好'},
+      summer:{speed:1.02,forage:0.02,thirst:0.105,hint:'夏季炎热，妖兽饮水需求上升'},
+      autumn:{speed:0.98,forage:0.06,thirst:0.075,hint:'秋季果实与根茎较丰，妖兽为越冬积蓄'},
+      winter:{speed:0.86,forage:-0.12,thirst:0.06,hint:'冬季食物减少，妖兽活动范围收缩'}
+    }[season.id];
+    let speed=seasonal.speed, forage=seasonal.forage, thirst=seasonal.thirst;
+    const hints=[seasonal.hint];
+    if (rain) {
+      if (speciesId==='species_xilin') { speed*=1.12; forage+=0.10; thirst*=0.72; hints.push('润雨使溪滩觅食更活跃'); }
+      else if (speciesId==='species_huimao') { speed*=1.06; forage+=0.08; thirst*=0.78; hints.push('雨后林下菌果更易寻觅'); }
+      else thirst*=0.88;
+    }
+    if (dry) {
+      if (speciesId==='species_qingjiao') { speed*=0.86; forage-=0.16; thirst*=1.28; hints.push('旱风使草坡补给减少，活动趋于谨慎'); }
+      else if (speciesId==='species_heimane') { speed*=0.9; forage-=0.12; thirst*=1.28; hints.push('旱风使田埂根茎补给减少'); }
+      else thirst*=1.16;
+    }
+    return { speed, forage, thirst, hint:hints.join('；') };
   }
   // 物种觅食档案：记录生态行为，不直接生成玩家物品，避免把动物觅食误算成玩家采集收益。
   // 捕食关系是有方向的物种矩阵：只允许明确的捕食者捕食指定猎物，绝不把领地冲突当作捕食。
