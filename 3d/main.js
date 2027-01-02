@@ -1841,6 +1841,7 @@ function showBattleResult(title, outcome, drops, resume='', witnesses=[]) {
 // ---- 第四步：妖兽生态同步 / 遭遇 / 3D战斗面板（服务端权威，游客只看不结算）----
 const monsterMeshes = new Map(); // monster_id -> {mesh,data,tx,tz,speed}
 const ecologyFoodMeshes = new Map(); // shared world food patches rendered as persistent terrain objects
+const ecologyWaterMeshes = new Map(); // shared drinking sites rendered at accessible riverbanks/springs
 let ecologyWeatherSignature = null;
 let ecologyState = null, battleState = null, nearestMonster = null, encounterCooldownUntil = 0;
 const battleEl = document.getElementById('battle');
@@ -1906,6 +1907,47 @@ function makeEcologyFoodVisual(patch) {
   scene.add(group);
   return group;
 }
+function makeEcologyWaterVisual(point) {
+  const group = new THREE.Group();
+  const stoneMat = new THREE.MeshStandardMaterial({color:0x8e9a91,roughness:0.96});
+  const waterMat = new THREE.MeshStandardMaterial({color:0x75aeb0,roughness:0.28,metalness:0.04,transparent:true,opacity:0.62});
+  const mossMat = new THREE.MeshStandardMaterial({color:0x668b57,roughness:1});
+  const pool = new THREE.Mesh(new THREE.CircleGeometry(0.72,24),waterMat);
+  pool.rotation.x=-Math.PI/2; pool.position.y=0.035; group.add(pool);
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.52,0.025,6,32),new THREE.MeshBasicMaterial({color:0xb5d9cf,transparent:true,opacity:0.52}));
+  ring.rotation.x=Math.PI/2; ring.position.y=0.06; group.add(ring);
+  for(let i=0;i<7;i++) {
+    const a=i*Math.PI*2/7, r=0.82+(i%2)*0.12;
+    const stone=new THREE.Mesh(new THREE.DodecahedronGeometry(0.17+(i%3)*0.035,0),stoneMat);
+    stone.position.set(Math.cos(a)*r,0.09,Math.sin(a)*r);
+    stone.scale.set(1.2,0.7,0.9); stone.rotation.set(i*0.2,a,i*0.13); stone.castShadow=true; group.add(stone);
+  }
+  for(let i=0;i<4;i++) {
+    const reed=new THREE.Mesh(new THREE.ConeGeometry(0.075,0.58+(i%2)*0.16,6),mossMat);
+    const a=i*1.57+0.4; reed.position.set(Math.cos(a)*0.52,0.28,Math.sin(a)*0.52);
+    reed.rotation.z=Math.cos(a)*0.22; reed.rotation.x=Math.sin(a)*0.2; group.add(reed);
+  }
+  group.position.set(point.x,heightAt(point.x,point.z),point.z);
+  group.userData.waterId=point.id; group.userData.ripple=ring;
+  scene.add(group); return group;
+}
+function updateEcologyWaterPoints(points) {
+  for(const point of points || []) {
+    if(!Number.isFinite(point.x)||!Number.isFinite(point.z)) continue;
+    let group=ecologyWaterMeshes.get(point.id);
+    if(!group) { group=makeEcologyWaterVisual(point); ecologyWaterMeshes.set(point.id,group); }
+    group.position.y=heightAt(point.x,point.z);
+  }
+}
+function updateEcologyWaterMotion(now) {
+  for(const group of ecologyWaterMeshes.values()) {
+    const ring=group.userData.ripple; if(!ring) continue;
+    const phase=now*0.001+((group.userData.waterId.length*0.37)%6.28);
+    const pulse=(Math.sin(phase*1.3)+1)*0.5;
+    ring.scale.setScalar(0.82+pulse*0.3);
+    ring.material.opacity=0.24+pulse*0.28;
+  }
+}
 function updateEcologyFoodPatches(patches) {
   for (const patch of patches || []) {
     if (!Number.isFinite(patch.x) || !Number.isFinite(patch.z)) continue;
@@ -1929,6 +1971,7 @@ function applyEcology(eco) {
   if (!eco) return;
   ecologyState = eco;
   updateEcologyFoodPatches(eco.foodPatches);
+  updateEcologyWaterPoints(eco.waterPoints);
   const weatherSignature = (eco.foodWeather || []).map(item => item.name).join('、') || '常态天气';
   if (ecologyWeatherSignature !== null && ecologyWeatherSignature !== weatherSignature) {
     showToast(weatherSignature === '常态天气'
@@ -1990,6 +2033,18 @@ async function ecologyTick(now) {
           const name = monsterMeshes.get(ev.monster_id)?.data?.monster_name || '妖兽';
           showToast(name + '发现' + (ev.patch_name || '食物带') + '暂时枯竭' +
             (ev.next_patch_id ? '，正迁往其他觅食点' : '，附近暂时没有可用食物'));
+        }
+        else if (ev.type === 'seek_water') {
+          const name = monsterMeshes.get(ev.monster_id)?.data?.monster_name || '妖兽';
+          showToast(name + '口渴了，正前往' + (ev.water_name || '附近水源'));
+        }
+        else if (ev.type === 'drink_start') {
+          const name = monsterMeshes.get(ev.monster_id)?.data?.monster_name || '妖兽';
+          showToast(name + '抵达' + (ev.water_name || '水源') + '，正在饮水');
+        }
+        else if (ev.type === 'drink') {
+          const name = monsterMeshes.get(ev.monster_id)?.data?.monster_name || '妖兽';
+          showToast(name + '饮水完毕，恢复活动');
         }
         else if (ev.type === 'respawn') {
           const name = monsterMeshes.get(ev.monster_id)?.data?.monster_name || '妖兽';
@@ -2314,7 +2369,7 @@ function loop(now){
       while(want>Math.PI)want-=Math.PI*2;while(want<-Math.PI)want+=Math.PI*2; look=want; }
     animateCharacter(p,0,dt,now/1000,{lookYaw:look,talking:talkingId===p.def.person_id});
   }
-  ecologyTick(now); updateMonsters(dt, now/1000);
+  ecologyTick(now); updateMonsters(dt, now/1000); updateEcologyWaterMotion(now);
   // 接近提示（妖兽遭遇优先）
   if(!dialogueOpen && !battleState && nearestMonster && nearestMonster.data.dist < 7){
     promptEl.textContent=`⚔ ${nearestMonster.data.known_level>=1?nearestMonster.data.monster_name:'未知妖兽'}（点此遭遇处理）`;
