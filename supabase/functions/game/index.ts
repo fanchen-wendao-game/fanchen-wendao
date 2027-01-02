@@ -3236,6 +3236,112 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
     pop.events=pop.events.slice(-40);
     return event;
   }
+  // 全服共享的个体档案：不挂在角色存档下，避免同一只野生动物被不同账号各自复制。
+  function ensureWildlifeIndividuals() {
+    const pop=ensureEcologyPopulation(), world=db.world;
+    world.ecologyIndividuals ||= { version:1, nextId:1, bySpecies:{} };
+    const registry=world.ecologyIndividuals;
+    registry.version=1; registry.bySpecies ||= {};
+    for (const [speciesId,rule] of Object.entries(ECOLOGY_POPULATION_RULES)) {
+      const records=registry.bySpecies[speciesId] ||= [];
+      const alive=records.filter(x=>x.alive!==false);
+      const aliveByHabitat={};
+      for (const item of alive) aliveByHabitat[item.habitat_id]=(aliveByHabitat[item.habitat_id]||0)+1;
+      for (const habitatId of rule.patches) {
+        const wanted=Math.max(0,Math.floor(pop.species[speciesId].habitatCounts[habitatId]||0));
+        const delta=wanted-(aliveByHabitat[habitatId]||0);
+        if(delta>0) for(let n=0;n<delta;n++) {
+          const id='wild_'+speciesId+'_'+String(registry.nextId++).padStart(7,'0');
+          const roll=ecologyStableRoll(id);
+          records.push({id,species_id:speciesId,habitat_id:habitatId,sex:roll<0.5?'female':'male',
+            age_days:Math.floor(120+roll*720),life_stage:'adult',alive:true,parent_ids:[],mate_id:null,
+            breeding_cooldown_until:0,pregnant_until_day:null,born_day:null,created_day:Math.floor(db.world.tick/96)});
+        } else if(delta<0) {
+          const candidates=records.filter(x=>x.alive!==false&&x.habitat_id===habitatId)
+            .sort((a,b)=>(b.age_days||0)-(a.age_days||0));
+          for(const item of candidates.slice(0,-delta)) {
+            item.alive=false;item.death_day=Math.floor(db.world.tick/96);
+            item.death_reason='population_adjustment';item.mate_id=null;
+          }
+        }
+      }
+      registry.bySpecies[speciesId]=records.slice(-Math.max(80,rule.capacity*3));
+    }
+    return registry;
+  }
+  function wildlifeLifeStage(ageDays) { return ageDays<90?'juvenile':ageDays<900?'adult':'elder'; }
+  function advanceWildlifeIndividuals(day,birthsBySpecies={}) {
+    const registry=ensureWildlifeIndividuals(), pop=ensureEcologyPopulation();
+    for(const [speciesId,rule] of Object.entries(ECOLOGY_POPULATION_RULES)) {
+      const records=registry.bySpecies[speciesId], live=records.filter(x=>x.alive!==false);
+      for(const item of live) {
+        item.age_days=Math.max(0,Math.floor(item.age_days||0)+1);
+        item.life_stage=wildlifeLifeStage(item.age_days);
+        if(item.mate_id&&!live.some(x=>x.id===item.mate_id&&x.alive!==false)) item.mate_id=null;
+        if(item.pregnant_until_day!==null&&item.pregnant_until_day<=day) item.pregnant_until_day=null;
+      }
+      const season=ecologySeason(day), food=ensureEcologyFood();
+      const foodRatio=rule.patches.reduce((sum,id)=>sum+food[id].stock,0)/
+        Math.max(1,rule.patches.reduce((sum,id)=>sum+ECOLOGY_FOOD_PATCHES[id].max,0));
+      if(season.id!=='winter'&&foodRatio>=0.3) for(const habitatId of rule.patches) {
+        const group=live.filter(x=>x.habitat_id===habitatId&&x.life_stage==='adult');
+        const females=group.filter(x=>x.sex==='female'&&!x.mate_id&&day>=(x.breeding_cooldown_until||0));
+        const males=group.filter(x=>x.sex==='male'&&!x.mate_id&&day>=(x.breeding_cooldown_until||0));
+        for(let i=0;i<Math.min(females.length,males.length);i++) {
+          const female=females[i],male=males[i];
+          female.mate_id=male.id;male.mate_id=female.id;
+          female.pregnant_until_day=day+28;
+          female.breeding_cooldown_until=day+56;male.breeding_cooldown_until=day+42;
+        }
+      }
+      const births=Math.max(0,Math.floor(birthsBySpecies[speciesId]||0));
+      if(births) {
+        const female=live.find(x=>x.life_stage==='adult'&&x.sex==='female'&&x.mate_id);
+        const male=female?live.find(x=>x.id===female.mate_id):null;
+        const target=rule.patches.slice().sort((a,b)=>
+          (pop.species[speciesId].habitatCounts[b]||0)-(pop.species[speciesId].habitatCounts[a]||0))[0];
+        for(let i=0;i<births;i++) {
+          const id='wild_'+speciesId+'_'+String(registry.nextId++).padStart(7,'0');
+          const sex=ecologyStableRoll(id)<0.5?'female':'male';
+          records.push({id,species_id:speciesId,habitat_id:target,sex,age_days:0,life_stage:'juvenile',
+            alive:true,parent_ids:female&&male?[female.id,male.id]:[],mate_id:null,
+            breeding_cooldown_until:0,pregnant_until_day:null,born_day:day,created_day:day});
+        }
+        if(female) female.pregnant_until_day=null;
+      }
+      const counts=pop.species[speciesId].habitatCounts;
+      for(const habitatId of rule.patches) {
+        const wanted=Math.max(0,Math.floor(counts[habitatId]||0));
+        const inHabitat=records.filter(x=>x.alive!==false&&x.habitat_id===habitatId);
+        if(inHabitat.length>wanted) {
+          inHabitat.sort((a,b)=>(b.age_days||0)-(a.age_days||0));
+          for(const item of inHabitat.slice(0,inHabitat.length-wanted)) {
+            item.alive=false;item.death_day=day;item.death_reason='natural_population_decline';item.mate_id=null;
+          }
+        } else if(inHabitat.length<wanted) for(let i=inHabitat.length;i<wanted;i++) {
+          const id='wild_'+speciesId+'_'+String(registry.nextId++).padStart(7,'0');
+          const roll=ecologyStableRoll(id);
+          records.push({id,species_id:speciesId,habitat_id:habitatId,sex:roll<0.5?'female':'male',
+            age_days:Math.floor(30+roll*840),life_stage:'adult',alive:true,parent_ids:[],mate_id:null,
+            breeding_cooldown_until:0,pregnant_until_day:null,born_day:null,created_day:day});
+        }
+      }
+      registry.bySpecies[speciesId]=records.slice(-Math.max(80,rule.capacity*3));
+    }
+  }
+  function wildlifeIndividualsView() {
+    const registry=ensureWildlifeIndividuals(), output=[];
+    for(const records of Object.values(registry.bySpecies)) for(const item of records) {
+      if(item.alive===false) continue;
+      const patch=ECOLOGY_FOOD_PATCHES[item.habitat_id]; if(!patch) continue;
+      const angle=ecologyStableRoll(item.id)*Math.PI*2, radius=1.2+ecologyStableRoll(item.id+':r')*2.4;
+      output.push({id:item.id,species_id:item.species_id,habitat_id:item.habitat_id,sex:item.sex,
+        age_days:item.age_days,life_stage:item.life_stage,parent_ids:item.parent_ids||[],mate_id:item.mate_id||null,
+        pregnant:item.pregnant_until_day!==null,
+        x:+(patch.x+Math.cos(angle)*radius).toFixed(2),z:+(patch.z+Math.sin(angle)*radius).toFixed(2)});
+    }
+    return output;
+  }
   function advanceWildlifePopulation() {
     const day=Math.floor(db.world.tick/96);
     const pop=ensureEcologyPopulation();
@@ -3243,6 +3349,7 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
     const food=ensureEcologyFood(), emitted=[];
     const first=Math.max(pop.lastProcessedDay+1,day-365);
     for (let d=first;d<=day;d++) {
+      const birthsBefore=Object.fromEntries(Object.entries(pop.species).map(([id,p])=>[id,p.births||0]));
       const season=ecologySeason(d), weatherTick=d*96+48;
       const rain=AMBIENT_EVENTS.some(e=>e.id==='rain_shixi'&&((weatherTick+e.offset)%e.period)<e.duration);
       const dry=AMBIENT_EVENTS.some(e=>e.id==='dry_wind'&&((weatherTick+e.offset)%e.period)<e.duration);
@@ -3311,6 +3418,8 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
           emitted.push(pushEcologyPopulationEvent(pop,d,speciesId,'recolonize',1,'栖息地恢复后出现新的野生个体'));
         }
       }
+      const dailyBirths=Object.fromEntries(Object.entries(pop.species).map(([id,p])=>[id,Math.max(0,(p.births||0)-(birthsBefore[id]||0))]));
+      advanceWildlifeIndividuals(d,dailyBirths);
     }
     pop.lastProcessedDay=day;
     pop.currentSeason=ecologySeason(day).id;
@@ -3829,7 +3938,7 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
     const e = ensureEcology(c);
     const food = ensureEcologyFood();
     return { place_id:'site_shixi', safe_zone:SAFE_ZONE, night:isNightTick(), worldTick:db.world.tick,
-      population:wildlifePopulationView(),
+      population:{...wildlifePopulationView(),individuals:wildlifeIndividualsView()},
       monsters: MONSTER_SPAWNS.map(sp => monsterView(c, e.monsters[sp.monster_id], playerPos)),
       foodPatches:Object.entries(ECOLOGY_FOOD_PATCHES).map(([id, def]) => ({
         id, name:def.name, terrain:def.terrain, habitat:def.habitat, x:def.x, z:def.z,
