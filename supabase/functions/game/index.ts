@@ -3030,6 +3030,19 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
     m.heading = Math.atan2(dx, dz); m.x = nx; m.z = nz; return step;
   }
   function isNightTick() { const phase = db.world.tick % 96; return phase < 20 || phase >= 80; }
+  function ecologyWeatherForSpecies(speciesId) {
+    const rain = AMBIENT_EVENTS.some(e => e.id === 'rain_shixi' && ((db.world.tick + e.offset) % e.period) < e.duration);
+    const dry = AMBIENT_EVENTS.some(e => e.id === 'dry_wind' && ((db.world.tick + e.offset) % e.period) < e.duration);
+    if (rain && speciesId === 'species_xilin')
+      return { speed:1.12, forage:0.10, hint:'润雨使溪滩觅食更活跃' };
+    if (rain && speciesId === 'species_huimao')
+      return { speed:1.06, forage:0.08, hint:'雨后林下菌果更易寻觅' };
+    if (dry && speciesId === 'species_qingjiao')
+      return { speed:0.86, forage:-0.16, hint:'旱风使草坡觅食减少，活动趋于谨慎' };
+    if (dry && speciesId === 'species_heimane')
+      return { speed:0.9, forage:-0.12, hint:'旱风使田埂根茎补给减少' };
+    return { speed:1, forage:0, hint:null };
+  }
   // 物种觅食档案：记录生态行为，不直接生成玩家物品，避免把动物觅食误算成玩家采集收益。
   const MONSTER_FORAGE = {
     species_xilin:{ resource:'溪虾与水草', terrain:'溪流浅滩', duration:3, patches:['food_creek','food_creek_south'] },
@@ -3148,6 +3161,7 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
         else moveMonsterToward(m, m.home_x, m.home_z, def.movement_speed, dt);
       } else if (['roam','forage'].includes(m.current_state)) {
         const profile = monsterRoamProfile(def);
+        const weatherProfile = ecologyWeatherForSpecies(m.species_id);
         if (!m.waypoint || Math.hypot(m.waypoint.x - m.x, m.waypoint.z - m.z) < 1.2) {
           if (m.current_state === 'forage' && db.world.tick >= m.food_retry_tick) {
             const foodDef = MONSTER_FORAGE[m.species_id];
@@ -3167,7 +3181,8 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
               m.food_path = [];
               events.push({ type:'forage', monster_id:m.monster_id, resource:foodDef.resource, terrain:foodDef.terrain,
                 patch_id:target.id, patch_name:target.def.name, patch_x:target.def.x, patch_z:target.def.z,
-                patch_stock:target.state.stock, patch_max:target.state.max, count:m.forage_count });
+                patch_stock:target.state.stock, patch_max:target.state.max, count:m.forage_count,
+                weather_hint:ecologyWeatherForSpecies(m.species_id).hint });
               m.waypoint = null; // 完成一次觅食后离开资源点，避免每秒重复消耗同一库存。
               if (target.state.stock <= 0) {
                 const next = chooseFoodPatch(m, foodDef, foodState);
@@ -3206,10 +3221,13 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
             const r = profile.min + hash01(`${m.monster_id}|wp|${Math.floor(m.z)}|${db.world.tick}|${m.defeated_count}`) * (profile.max - profile.min);
             m.waypoint = { x:m.home_x + Math.sin(a) * r, z:m.home_z + Math.cos(a) * r };
             if (monsterBlocked(m.waypoint.x, m.waypoint.z, def)) m.waypoint = { x:m.home_x, z:m.home_z };
-            if (m.current_state === 'roam') setMonsterState(m, hash01(`${m.monster_id}|st|${db.world.tick}|${m.defeated_count}`) < profile.forage ? 'forage' : 'roam');
+            if (m.current_state === 'roam') {
+              const forageChance = Math.max(0.05, Math.min(0.98, profile.forage + weatherProfile.forage));
+              if (hash01(`${m.monster_id}|st|${db.world.tick}|${m.defeated_count}`) < forageChance) setMonsterState(m, 'forage');
+            }
           }
         }
-        const pace = m.current_state === 'forage' ? profile.speed * 0.72 : profile.speed;
+        const pace = (m.current_state === 'forage' ? profile.speed * 0.72 : profile.speed) * weatherProfile.speed;
         moveMonsterToward(m, m.waypoint.x, m.waypoint.z, def.movement_speed * pace, dt);
       }
     }
@@ -3223,6 +3241,7 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
       x:+m.x.toFixed(2), z:+m.z.toFixed(2), heading:+m.heading.toFixed(3),
       current_state:m.current_state, dist: dist === null ? null : +dist.toFixed(1),
       known_level:m.known_level, visual:def.visual, collision_r:def.visual.collision_r,
+      weather_behavior:ecologyWeatherForSpecies(m.species_id).hint,
       forage_target:m.target_food_patch_id ? ECOLOGY_FOOD_PATCHES[m.target_food_patch_id]?.name || null : null,
       forage_route_remaining:Array.isArray(m.food_path) ? m.food_path.length : 0,
       hp_state: m.current_state === 'dead' ? 'dead' : m.hp / m.maxHp > 0.66 ? '完好' : m.hp / m.maxHp > 0.33 ? '受伤' : '重伤' };
