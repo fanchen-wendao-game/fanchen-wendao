@@ -773,3 +773,102 @@ test("3D ecology battle enforces spawn proximity, start replay, and dead-monster
   assert.equal(locked.status, 400);
   assert.match(locked.body.error, /死亡|离开/);
 });
+
+
+test("3D ecology battle defeat settles once without monster drops and survives replay", async () => {
+  let snapshot = null;
+  const fetchImpl = async (input, init = {}) => {
+    const url = new URL(String(input));
+    const table = url.pathname.split("/").pop();
+    const method = init.method || "GET";
+    const payload = init.body ? JSON.parse(String(init.body)) : null;
+    if (table === "game_state" && method === "GET")
+      return new Response(JSON.stringify(snapshot ? [snapshot] : []), { status: 200 });
+    if (table === "game_state" && method === "POST") {
+      if (snapshot) return new Response("duplicate key", { status: 409 });
+      snapshot = payload[0];
+      return new Response(JSON.stringify([snapshot]), { status: 201 });
+    }
+    if (table === "game_state" && method === "PATCH") {
+      if (!snapshot) return new Response("[]", { status: 200 });
+      const params = new URLSearchParams(url.search);
+      const version = Number(params.get("state->>_version")?.replace("eq.", ""));
+      const tick = Number(params.get("world_tick")?.replace("eq.", ""));
+      const pending = params.get("state->>_mirror_pending") === "eq.true";
+      if (snapshot.world_tick !== tick || snapshot.state._version !== version ||
+          (pending && snapshot.state._mirror_pending !== true)) return new Response("[]", { status: 200 });
+      snapshot = { ...snapshot, ...(payload.world_tick !== undefined ? { world_tick: payload.world_tick } : {}), state: payload.state };
+      return new Response(JSON.stringify([snapshot]), { status: 200 });
+    }
+    if (["world_state", "market_items", "accounts", "characters"].includes(table) && method === "POST")
+      return new Response("", { status: 201 });
+    return new Response("unexpected mock request", { status: 500 });
+  };
+  const handler = createEdgeHandler({
+    env: { SUPABASE_URL: "https://mock.supabase.co", SUPABASE_SERVICE_ROLE_KEY: "service_role_test" },
+    fetchImpl, rateLimit: { generalPerMinute: 1000, authPerMinute: 1000 },
+  });
+  const call = (method, pathname, body = {}, token = null) => handler({
+    method, pathname,
+    headers: { "x-forwarded-for": "127.0.0.1", ...(token ? { authorization: `Bearer ${token}` } : {}) },
+    body,
+  });
+  const reg = await call("POST", "/register", { username: "battle3d-defeat-test", password: "test-password-123" });
+  assert.equal(reg.status, 201);
+  const login = await call("POST", "/login", { username: "battle3d-defeat-test", password: "test-password-123" });
+  assert.equal(login.status, 200);
+  const token = login.body.token;
+  const created = await call("POST", "/character", {
+    name: "3D妖兽失败验收角色", origin: "origin_mountain_orphan", requestId: "battle3d-defeat-character"
+  }, token);
+  assert.equal(created.status, 201);
+  const id = created.body.character.id;
+  for (let step = 0; step < 3; step++) {
+    const choice = await call("POST", "/childhood", {
+      characterId: id, option: 0, requestId: `battle3d-defeat-childhood-${step}`
+    }, token);
+    assert.equal(choice.status, 200, JSON.stringify(choice.body));
+  }
+  const c = snapshot.state.characters[id];
+  c.unlockedRealm = 1;
+  c.cultivation = 100;
+  c.injuredUntil = 0;
+  const monsterId = "mon_xilin_creek_n";
+  const start = await call("POST", "/battle3d", {
+    characterId: id, op: "start", monster_id: monsterId, place_id: "site_shixi",
+    x: -43, z: -36, requestId: "battle3d-defeat-start"
+  }, token);
+  assert.equal(start.status, 200, JSON.stringify(start.body));
+  const character = snapshot.state.characters[id];
+  const monster = character.ecology.monsters[monsterId];
+  const def = MONSTER_SPECIES_FOR_TEST_PLACEHOLDER;
+  const battle = character.ecology.battle3d;
+  assert.ok(battle, "battle must be persisted before the defeat exchange");
+  battle.player_hp = 1;
+  battle.player_def = 0;
+  battle.last_action_ms = 0;
+  const beforeDrops = character.ecology.dropLog.length;
+  const beforeDefeated = monster.defeated_count;
+  const action = {
+    characterId: id, op: "act", action: "wait", place_id: "site_shixi",
+    x: -43, z: -36, requestId: "battle3d-defeat-action-once"
+  };
+  const defeated = await call("POST", "/battle3d", action, token);
+  assert.equal(defeated.status, 200, JSON.stringify(defeated.body));
+  assert.equal(defeated.body.done, true, "the forced low-HP exchange must resolve");
+  assert.equal(defeated.body.outcome, "defeat");
+  const settled = snapshot.state.characters[id];
+  const settledMonster = settled.ecology.monsters[monsterId];
+  assert.equal(settled.ecology.battle3d, null, "defeat must close the active battle");
+  assert.equal(settledMonster.last_outcome, "defeat");
+  assert.equal(settledMonster.defeated_count, beforeDefeated, "player defeat must not count as a monster kill");
+  assert.equal(settled.ecology.dropLog.length, beforeDrops, "player defeat must not create monster drop entries");
+  assert.equal(defeated.body.drops.length, 0, "player defeat must never award monster drops");
+  assert.equal(defeated.body.player_state.hp, 0);
+  assert.ok(settled.injuredUntil > settled.personalTick, "defeat must apply the existing injury recovery gate");
+  const settledSnapshot = structuredClone(snapshot);
+  const replay = await call("POST", "/battle3d", action, token);
+  assert.equal(replay.status, 200);
+  assert.equal(replay.body.duplicate, true, "replayed defeat action must return its cached result");
+  assert.deepEqual(snapshot, settledSnapshot, "replay must not settle injury, ecology, or rewards a second time");
+});
