@@ -2938,6 +2938,17 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
     m.heading = Math.atan2(dx, dz); m.x = nx; m.z = nz; return step;
   }
   function isNightTick() { const phase = db.world.tick % 96; return phase < 20 || phase >= 80; }
+  // 各物种的日常活动半径与步态节奏：只影响生态移动，不改变战斗属性和掉落概率。
+  function monsterRoamProfile(def) {
+    const profiles = {
+      territorial:{ min:3.5, max:7.5, speed:0.24, forage:0.35 },
+      forager:{ min:7, max:13, speed:0.27, forage:0.78 },
+      herbivore:{ min:9, max:16, speed:0.22, forage:0.9 },
+      aggressive:{ min:5, max:10, speed:0.4, forage:0.3 },
+      nocturnal:{ min:11, max:18, speed:0.46, forage:0.58 }
+    };
+    return profiles[def.behavior_profile] || profiles.forager;
+  }
   // 生态步进（服务端权威）：dt 秒（钳制 0..2），playerPos 为服务端校验后的玩家坐标
   function ecologyStep(c, playerPos, dt) {
     const e = ensureEcology(c), events = [];
@@ -2998,14 +3009,17 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
         if (distHome < 1.5) { m.hp = Math.min(m.maxHp, m.hp + Math.ceil(m.maxHp * 0.25)); setMonsterState(m, 'forage'); }
         else moveMonsterToward(m, m.home_x, m.home_z, def.movement_speed, dt);
       } else if (['roam','forage'].includes(m.current_state)) {
+        const profile = monsterRoamProfile(def);
         if (!m.waypoint || Math.hypot(m.waypoint.x - m.x, m.waypoint.z - m.z) < 1.2) {
-          const a = hash01(`${c.id}|${m.monster_id}|${db.world.tick}|${Math.floor(m.x)}`) * Math.PI * 2;
-          const r = 4 + hash01(`${m.monster_id}|wp|${Math.floor(m.z)}|${db.world.tick}`) * 9;
+          // 以角色、个体、世界刻和出生代数共同确定巡游点；不同角色的生态进度互不共用。
+          const a = hash01(`${c.id}|${m.monster_id}|${db.world.tick}|${m.defeated_count}|${Math.floor(m.x)}`) * Math.PI * 2;
+          const r = profile.min + hash01(`${m.monster_id}|wp|${Math.floor(m.z)}|${db.world.tick}|${m.defeated_count}`) * (profile.max - profile.min);
           m.waypoint = { x: m.home_x + Math.sin(a) * r, z: m.home_z + Math.cos(a) * r };
-          if (monsterBlocked(m.waypoint.x, m.waypoint.z, def)) m.waypoint = { x: m.home_x, z: m.home_z };
-          setMonsterState(m, hash01(`${m.monster_id}|st|${db.world.tick}`) < 0.5 ? 'forage' : 'roam');
+          if (monsterBlocked(m.waypoint.x, m.waypoint.z, def)) m.waypoint = { x:m.home_x, z:m.home_z };
+          setMonsterState(m, hash01(`${m.monster_id}|st|${db.world.tick}|${m.defeated_count}`) < profile.forage ? 'forage' : 'roam');
         }
-        moveMonsterToward(m, m.waypoint.x, m.waypoint.z, def.movement_speed * 0.35, dt);
+        const pace = m.current_state === 'forage' ? profile.speed * 0.72 : profile.speed;
+        moveMonsterToward(m, m.waypoint.x, m.waypoint.z, def.movement_speed * pace, dt);
       }
     }
     return events;
