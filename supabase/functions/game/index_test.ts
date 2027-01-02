@@ -1441,3 +1441,85 @@ test("3D active battle restores from persisted snapshot and rejects cross-accoun
   assert.deepEqual(snapshot.state.characters[id], ownerAfterReplay,
     "cross-account ecology attempts must not alter monster positions, feeding records, or battle state");
 });
+
+
+test("wildlife hunger causes food-seeking and deterministic natural injury/death with delayed respawn", async () => {
+  let snapshot = null;
+  const fetchImpl = async (input, init = {}) => {
+    const url = new URL(String(input));
+    const table = url.pathname.split("/").pop();
+    const method = init.method || "GET";
+    const payload = init.body ? JSON.parse(String(init.body)) : null;
+    if (table === "game_state" && method === "GET")
+      return new Response(JSON.stringify(snapshot ? [snapshot] : []), { status: 200 });
+    if (table === "game_state" && method === "POST") {
+      if (snapshot) return new Response("duplicate key", { status: 409 });
+      snapshot = payload[0];
+      return new Response(JSON.stringify([snapshot]), { status: 201 });
+    }
+    if (table === "game_state" && method === "PATCH") {
+      if (!snapshot) return new Response("[]", { status: 200 });
+      const params = new URLSearchParams(url.search);
+      const version = Number(params.get("state->>_version")?.replace("eq.", ""));
+      const tick = Number(params.get("world_tick")?.replace("eq.", ""));
+      const pending = params.get("state->>_mirror_pending") === "eq.true";
+      if (snapshot.world_tick !== tick || snapshot.state._version !== version ||
+          (pending && snapshot.state._mirror_pending !== true)) return new Response("[]", { status: 200 });
+      snapshot = { ...snapshot, ...(payload.world_tick !== undefined ? { world_tick: payload.world_tick } : {}), state: payload.state };
+      return new Response(JSON.stringify([snapshot]), { status: 200 });
+    }
+    if (["world_state", "market_items", "accounts", "characters"].includes(table) && method === "POST")
+      return new Response("", { status: 201 });
+    return new Response("unexpected mock request", { status: 500 });
+  };
+  const handler = createEdgeHandler({
+    env: { SUPABASE_URL: "https://mock.supabase.co", SUPABASE_SERVICE_ROLE_KEY: "service_role_test" },
+    fetchImpl, rateLimit: { generalPerMinute: 1000, authPerMinute: 1000 },
+  });
+  const call = (method, pathname, body = {}, token = null) => handler({
+    method, pathname,
+    headers: { "x-forwarded-for": "127.0.0.1", ...(token ? { authorization: `Bearer ${token}` } : {}) },
+    body,
+  });
+  const reg = await call("POST", "/register", { username: "wildlife-survival-test", password: "test-password-123" });
+  assert.equal(reg.status, 201);
+  const login = await call("POST", "/login", { username: "wildlife-survival-test", password: "test-password-123" });
+  assert.equal(login.status, 200);
+  const created = await call("POST", "/character", {
+    name: "生态生存验收角色", origin: "origin_mountain_orphan", requestId: "wildlife-survival-character"
+  }, login.body.token);
+  assert.equal(created.status, 201);
+  const id = created.body.character.id;
+  for (let i = 0; i < 3; i++) {
+    const child = await call("POST", "/childhood", {
+      characterId: id, option: 0, requestId: `wildlife-survival-childhood-${i}`
+    }, login.body.token);
+    assert.equal(child.status, 200, JSON.stringify(child.body));
+  }
+  const character = snapshot.state.characters[id];
+  character.place_id = "site_shixi";
+  character.location = "石溪村";
+  character.pos = { place_id: "site_shixi", x: -20, z: 16, heading: 0 };
+  const initial = await call("GET", "/ecology", {}, login.body.token);
+  assert.equal(initial.status, 200, JSON.stringify(initial.body));
+  const monsterId = "mon_huimao_forest_w";
+  const monster = snapshot.state.characters[id].ecology.monsters[monsterId];
+  assert.equal(monster.satiety, 100, "new wildlife must start with full satiety");
+  monster.current_state = "forage";
+  monster.satiety = 0;
+  monster.hydration = 0;
+  monster.hp = 0.1;
+  monster.survival_stage = 0;
+  monster.aggro = false;
+  snapshot.state.characters[id].ecology.lastTickMs = Date.now() - 2000;
+  const tick = await call("POST", "/ecology/tick", {
+    characterId: id, place_id: "site_shixi", x: -20, z: 16, dt: 1
+  }, login.body.token);
+  assert.equal(tick.status, 200, JSON.stringify(tick.body));
+  const settled = snapshot.state.characters[id].ecology.monsters[monsterId];
+  assert.equal(settled.current_state, "dead", "critical starvation/dehydration must cause natural death");
+  assert.equal(settled.hp, 0);
+  assert.ok(settled.respawn_at_tick > snapshot.world_tick, "natural death must use the species respawn rule");
+  assert.ok(tick.body.events.some(event => event.type === "natural_death" && event.monster_id === monsterId));
+  assert.ok(tick.body.events.some(event => event.type === "natural_injury" && event.monster_id === monsterId));
+});
