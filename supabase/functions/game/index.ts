@@ -3320,7 +3320,7 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
               setMonsterState(m, 'roam');
             }
           }
-          if (!m.waypoint) {
+          if (!m.waypoint && !m.forage_target_patch_id) {
             const a = hash01(`${c.id}|${m.monster_id}|${db.world.tick}|${m.defeated_count}|${Math.floor(m.x)}`) * Math.PI * 2;
             const r = profile.min + hash01(`${m.monster_id}|wp|${Math.floor(m.z)}|${db.world.tick}|${m.defeated_count}`) * (profile.max - profile.min);
             m.waypoint = { x:m.home_x + Math.sin(a) * r, z:m.home_z + Math.cos(a) * r };
@@ -3375,7 +3375,7 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
       const ex=Number.isFinite(event.x)?event.x:sourceMonster?.x, ez=Number.isFinite(event.z)?event.z:sourceMonster?.z;
       if (!Number.isFinite(ex)||!Number.isFinite(ez)) continue;
       const title=event.type==='territory_encounter'?'妖兽领地冲突':event.type==='territory_clash'?'妖兽领地对峙':
-        event.type==='forage'||event.type==='forage_depleted'?'妖兽觅食':event.type==='seek_water'||event.type==='drink_start'||event.type==='drink'?'妖兽饮水':
+        event.type==='forage_start'||event.type==='forage'||event.type==='forage_depleted'?'妖兽觅食':event.type==='seek_water'||event.type==='drink_start'||event.type==='drink'?'妖兽饮水':
         event.type==='flee'?'妖兽受惊逃离':'妖兽警戒';
       const species=sourceMonster?MONSTER_SPECIES[sourceMonster.species_id]?.monster_name:'妖兽';
       const factText=(species||'妖兽')+'在'+title+'（'+(event.note||event.outcome||event.resource||event.water_name||'生态活动')+'）。';
