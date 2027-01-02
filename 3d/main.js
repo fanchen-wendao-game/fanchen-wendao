@@ -945,6 +945,31 @@ function spawnCombatImpact(kind, x, z){
   };
   requestAnimationFrame(tick);
 }
+function spawnCombatDamageNumber(amount, x, z, critical=false) {
+  const value = Math.max(0, Math.round(Number(amount) || 0));
+  if (!value) return;
+  const canvas = document.createElement('canvas');
+  canvas.width = 256; canvas.height = 112;
+  const ctx = canvas.getContext('2d');
+  ctx.font = 'bold 66px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.lineWidth = 9; ctx.strokeStyle = 'rgba(30,20,16,.82)';
+  ctx.fillStyle = critical ? '#ffe18a' : '#fff2dc';
+  ctx.strokeText('-' + value, 128, 56); ctx.fillText('-' + value, 128, 56);
+  const texture = new THREE.CanvasTexture(canvas);
+  const sprite = new THREE.Sprite(new THREE.SpriteMaterial({map:texture,transparent:true,depthTest:false}));
+  sprite.position.set(x, heightAt(x,z) + 2.15, z);
+  sprite.scale.set(1.7, 0.74, 1); scene.add(sprite);
+  const start = performance.now(), duration = 850;
+  const tick = now => {
+    const p = Math.min(1, (now-start)/duration);
+    sprite.position.y = heightAt(x,z) + 2.15 + p*1.05;
+    sprite.material.opacity = p < 0.68 ? 1 : (1-p)/0.32;
+    sprite.scale.set(1.7 + p*0.22, 0.74 + p*0.1, 1);
+    if (p < 1) requestAnimationFrame(tick);
+    else { scene.remove(sprite); texture.dispose(); sprite.material.dispose(); }
+  };
+  requestAnimationFrame(tick);
+}
 function makeNpcQuestMarker(){
   const c=document.createElement('canvas');c.width=256;c.height=72;
   const ctx=c.getContext('2d');
@@ -1745,10 +1770,24 @@ function cHasTribulationArtifact() {
     window.__fcCultivationCharacter.artifact.durability > 0;
 }
 
-function showResult(title, text) {
+function showBattleResult(title, outcome, drops, resume='') {
   resetWorldInput(); dialogueOpen = true;
   document.getElementById('dlgTitle').textContent = title;
-  document.getElementById('dlgBody').innerHTML = `<p>${escapeHtml(text)}</p>`;
+  const obtained = (Array.isArray(drops) ? drops : []).filter(drop => drop?.got === true);
+  const rewardHtml = outcome === 'victory'
+    ? (obtained.length
+      ? `<section class="battle-rewards"><h3>战利品</h3><div class="battle-reward-list">${obtained.map(drop => {
+          const name = escapeHtml(drop.item_name || drop.name || drop.item_id || '未知物品');
+          const qty = Math.max(1, Math.floor(Number(drop.qty) || 1));
+          return `<div class="battle-reward"><span>${name}</span><b>×${qty}</b></div>`;
+        }).join('')}</div></section>`
+      : '<section class="battle-rewards"><h3>战利品</h3><p>本次未获得物品。</p></section>')
+    : '';
+  const summary = outcome === 'defeat' ? '重伤调息中，修炼暂停。已回到3D世界原地，未被传送。'
+    : outcome === 'beast_fled' ? '妖兽逃离，不计击败、无掉落。'
+    : outcome === 'victory' ? '击败已由服务端确认，掉落已结算至背包。'
+    : '已回到3D世界原地，位置未被传送。';
+  document.getElementById('dlgBody').innerHTML = `<p>${escapeHtml(summary)}</p>${rewardHtml}${resume ? `<p class="note">${escapeHtml(resume)}</p>` : ''}`;
   dlgEl.classList.add('show');
 }
 
@@ -1864,6 +1903,7 @@ function hpBar(hp, max) {
 }
 let battleActionPending = false;
 let selectedBattleSkillId = '';
+let playerCombatPose = null;
 function showBattle(b) {
   if (!b) return;
   battleState = b;
@@ -1930,7 +1970,10 @@ async function battleAct(action) {
     }
   }
   // 仅在请求发出时触发动作；最终受击/死亡必须以服务端结算为准。
-  if (['attack', 'skill', 'artifact'].includes(action)) setCharacterAssetState(playerMesh, 'attack');
+  if (['attack', 'skill', 'artifact'].includes(action)) {
+    setCharacterAssetState(playerMesh, 'attack');
+    playerCombatPose = { type: 'attack', until: performance.now() + 520 };
+  }
   let r;
   try {
     r = await api('/battle3d', body);
@@ -1968,11 +2011,19 @@ async function battleAct(action) {
       afterMonsterHp < beforeMonsterHp && settledBattle?.monster) {
     const impactKind = action === 'artifact' ? 'artifact' : action === 'attack' ? 'attack' : 'skill';
     spawnCombatImpact(impactKind, settledBattle.monster.x, settledBattle.monster.z);
+    spawnCombatDamageNumber(beforeMonsterHp - afterMonsterHp, settledBattle.monster.x, settledBattle.monster.z);
+    const struckMonster = monsterMeshes.get(settledBattle.monster_id);
+    if (struckMonster && struckMonster.data?.current_state !== 'dead') {
+      struckMonster.animOverride = 'hurt';
+      struckMonster.animOverrideUntil = performance.now() + 680;
+    }
   }
   if (r.j.outcome === 'defeat' || (r.j.done && r.j.outcome === 'defeat')) {
     setCharacterAssetState(playerMesh, 'death');
+    playerCombatPose = { type: 'death', until: Infinity };
   } else if (Number.isFinite(beforePlayerHp) && Number.isFinite(afterPlayerHp) && afterPlayerHp < beforePlayerHp) {
     setCharacterAssetState(playerMesh, 'hit');
+    playerCombatPose = { type: 'hit', until: performance.now() + 720 };
   } else if (Number.isFinite(beforeMonsterHp) && Number.isFinite(afterMonsterHp) && afterMonsterHp < beforeMonsterHp) {
     // 主角动作已经播放；妖兽实际受击由服务端生态状态决定，不在此猜测妖兽身份。
   }
@@ -1986,15 +2037,10 @@ async function battleAct(action) {
     resetWorldInput();
     battleState = null;
     battleEl.classList.remove('show');
-    const drops = (r.j.drops || []).filter(d => d.got).map(d => `${d.item_id}×${d.qty}`).join('、');
     const title = { victory: '战斗胜利', defeat: '不敌重伤', retreated: '成功撤退',
       beast_fled: '妖兽逃离', draw: '缠斗未决' }[r.j.outcome] || '战斗结束';
-    const extra = r.j.outcome === 'victory' ? `掉落：${drops || '无'}。已回到3D世界原地。`
-      : r.j.outcome === 'defeat' ? '重伤调息中，修炼暂停。已回到3D世界原地，未被传送。'
-      : r.j.outcome === 'beast_fled' ? '妖兽逃离，不计击败、无掉落。'
-      : '已回到3D世界原地，位置未被传送。';
     const resume = r.j.travelResume ? '原赶路已暂停，点任务可继续/重新规划，或取消。' : '';
-    showResult(title, extra + resume);
+    showBattleResult(title, r.j.outcome, r.j.drops || [], resume);
     if (r.j.travelResume) showTravelBar('战斗结束，点任务继续赶路');
   } else showBattle(r.j.battle3d);
 }
@@ -2108,7 +2154,8 @@ function loop(now){
   playerMesh.group.position.set(player.x,player.y,player.z);
   playerBlob.position.set(player.x,player.y+0.05,player.z);
   playerMesh.group.rotation.y=player.heading;
-  animateCharacter(playerMesh,player.speed,dt,now/1000,{turnRate});
+  animateCharacter(playerMesh,player.speed,dt,now/1000,{turnRate,combatAction:playerCombatPose && performance.now() < playerCombatPose.until ? playerCombatPose.type : null});
+  if (playerCombatPose && performance.now() >= playerCombatPose.until && playerCombatPose.type !== 'death') playerCombatPose = null;
   updateCharacterAssetAnimations(dt,playerMesh,player.speed,npcMeshes,talkingId);
   for(const p of npcMeshes){
     const dx=player.x-p.def.x,dz=player.z-p.def.z,dist=Math.hypot(dx,dz);
