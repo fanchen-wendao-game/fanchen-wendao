@@ -1870,7 +1870,7 @@ async function loadEcologyMeta() {
       mesh.group.position.set(sp.x, heightAt(sp.x, sp.z), sp.z);
       scene.add(mesh.group);
       monsterMeshes.set(sp.monster_id, { mesh, tx: sp.x, tz: sp.z, speed: 0,
-        data: { monster_id: sp.monster_id, monster_name: '未知妖兽', current_state: 'forage',
+        data: { monster_id: sp.monster_id, species_id: sp.species_id, monster_name: '未知妖兽', current_state: 'forage',
           x: sp.x, z: sp.z, heading: 0, known_level: 0, sign_text: sp.sign_text, dist: null } });
     }
   } catch { /* 服务端未连：无妖兽明示于状态栏，不冒充 */ }
@@ -1983,11 +1983,102 @@ function updateEcologyFoodPatches(patches) {
     group.userData.max = patch.max;
   }
 }
+const ambientWildlifeMeshes = new Map(); // population-backed, non-interactive ambient wildlife
+const AMBIENT_WILDLIFE_LIMIT = 18;
+function wildlifeStableUnit(value) {
+  let h=2166136261;
+  for(let i=0;i<String(value).length;i++){h^=String(value).charCodeAt(i);h=Math.imul(h,16777619);}
+  return (h>>>0)/4294967296;
+}
+function disposeAmbientWildlife(entry) {
+  scene.remove(entry.group);
+  entry.group.traverse(node=>{
+    if(node.isMesh && node.material) {
+      const materials=Array.isArray(node.material)?node.material:[node.material];
+      for(const material of materials) material.dispose();
+    }
+  });
+}
+function syncAmbientWildlife(population, foodPatches) {
+  if(!population || !Array.isArray(population.populations)) return;
+  const patches=new Map((foodPatches||[]).map(p=>[p.id,p]));
+  const wanted=new Map();
+  let remaining=AMBIENT_WILDLIFE_LIMIT;
+  for(const species of population.populations) {
+    const prototype=[...monsterMeshes.values()].find(e=>e.data?.species_id===species.species_id);
+    if(!prototype) continue;
+    for(const habitat of species.habitats||[]) {
+      if(remaining<=0) break;
+      const patch=patches.get(habitat.id);
+      const populationCount=Math.max(0,Math.floor(Number(habitat.count)||0));
+      if(!patch || populationCount===0) continue;
+      const slots=Math.min(populationCount, populationCount>=9?2:1, remaining);
+      for(let i=0;i<slots;i++) {
+        const id=species.species_id+'@'+habitat.id+'@'+i;
+        const stage=i===1?'juvenile':'adult';
+        const angle=wildlifeStableUnit(id+':angle')*Math.PI*2;
+        const radius=1.2+wildlifeStableUnit(id+':radius')*2.8;
+        wanted.set(id,{id,speciesId:species.species_id,habitatId:habitat.id,stage,
+          homeX:patch.x+Math.cos(angle)*radius,homeZ:patch.z+Math.sin(angle)*radius,
+          angle,radius,prototype,parentId:i===1?species.species_id+'@'+habitat.id+'@0':null});
+        remaining--;
+      }
+    }
+  }
+  for(const [id,entry] of ambientWildlifeMeshes) {
+    if(!wanted.has(id)){disposeAmbientWildlife(entry);ambientWildlifeMeshes.delete(id);}
+  }
+  for(const [id,def] of wanted) {
+    let entry=ambientWildlifeMeshes.get(id);
+    if(!entry) {
+      const group=def.prototype.mesh.group.clone(true);
+      group.traverse(node=>{
+        if(!node.isMesh) return;
+        if(Array.isArray(node.material)) node.material=node.material.map(m=>m.clone());
+        else if(node.material) node.material=node.material.clone();
+      });
+      const size=def.stage==='juvenile'?0.62:1;
+      group.scale.multiplyScalar(size);
+      group.position.set(def.homeX,heightAt(def.homeX,def.homeZ),def.homeZ);
+      group.userData.ambientWildlife=true;
+      scene.add(group);
+      entry={...def,group,phase:wildlifeStableUnit(id+':phase')*Math.PI*2,stage:def.stage};
+      ambientWildlifeMeshes.set(id,entry);
+    } else {
+      entry.homeX=def.homeX;entry.homeZ=def.homeZ;entry.radius=def.radius;
+    }
+  }
+}
+function updateAmbientWildlife(dt, now) {
+  for(const entry of ambientWildlifeMeshes.values()) {
+    const parent=entry.parentId?ambientWildlifeMeshes.get(entry.parentId):null;
+    entry.phase+=dt*(entry.stage==='juvenile'?0.42:0.24);
+    const targetX=parent
+      ? parent.group.position.x+Math.sin(entry.phase*1.25)*1.15
+      : entry.homeX+Math.sin(entry.phase)*entry.radius*0.55;
+    const targetZ=parent
+      ? parent.group.position.z+Math.cos(entry.phase*1.25)*1.15
+      : entry.homeZ+Math.cos(entry.phase*0.83)*entry.radius*0.55;
+    const dx=targetX-entry.group.position.x,dz=targetZ-entry.group.position.z;
+    const distance=Math.hypot(dx,dz);
+    if(distance>0.04) {
+      const step=Math.min(distance,dt*(entry.stage==='juvenile'?1.05:0.72));
+      entry.group.position.x+=dx/distance*step;
+      entry.group.position.z+=dz/distance*step;
+      entry.group.rotation.y=Math.atan2(dx,dz);
+    }
+    entry.group.position.y=heightAt(entry.group.position.x,entry.group.position.z)
+      +Math.sin(now*0.002+entry.phase)*0.025;
+    const playerDistance=Math.hypot(player.x-entry.group.position.x,player.z-entry.group.position.z);
+    entry.group.visible=playerDistance<54;
+  }
+}
 function applyEcology(eco) {
   if (!eco) return;
   ecologyState = eco;
   updateEcologyFoodPatches(eco.foodPatches);
   updateEcologyWaterPoints(eco.waterPoints);
+  syncAmbientWildlife(eco.population,eco.foodPatches);
   const weatherSignature = (eco.foodWeather || []).map(item => item.name).join('、') || '常态天气';
   if (ecologyWeatherSignature !== null && ecologyWeatherSignature !== weatherSignature) {
     showToast(weatherSignature === '常态天气'
@@ -2002,7 +2093,8 @@ function applyEcology(eco) {
       ecologyPanelBody.innerHTML=`
         <div class="eco-season"><span>${escapeEcoText(population.season_name)}季 · 第${(population.day%96)+1}日</span><span>总量 ${total}</span></div>
         ${population.populations.map(p=>`<div class="eco-row" title="繁衍 ${p.births} · 自然减员 ${p.deaths} · 猎捕 ${p.hunted}"><span>${escapeEcoText(p.species_name)}</span><b>${p.count}/${p.capacity}</b></div>`).join('')}
-        <div class="eco-total">迁徙累计 ${population.populations.reduce((sum,p)=>sum+p.migrants,0)} · 世界第${population.year}年</div>`;
+        <div class="eco-total">迁徙累计 ${population.populations.reduce((sum,p)=>sum+p.migrants,0)} · 世界第${population.year}年</div>
+        <div class="eco-total">场景野生个体展示 ${ambientWildlifeMeshes.size}/${AMBIENT_WILDLIFE_LIMIT}（幼兽会跟随成年个体）</div>`;
     }
     if (ecologyPopulationSeason!==null && ecologyPopulationSeason!==population.season) {
       showToast('石溪村进入'+population.season_name+'季，野外资源与妖兽繁衍节律已变化');
@@ -2347,6 +2439,7 @@ async function battleAct(action) {
 }
 function updateMonsters(dt, t) {
   nearestMonster = null;
+  updateAmbientWildlife(dt,t);
   for (const e of monsterMeshes.values()) {
     const g = e.mesh.group;
     const dx = e.tx - g.position.x, dz = e.tz - g.position.z;
