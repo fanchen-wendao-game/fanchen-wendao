@@ -106,6 +106,7 @@ export function animateMonster(m, state, speed, dt, t) {
   } else m.stateElapsed = (m.stateElapsed || 0) + safeDt;
   m.speed = speed;
   const moving = speed > 0.15;
+  const bodyType = m.visual?.body || 'quadruped';
   const run = state === 'flee' || state === 'approach' || state === 'attack';
   const freq = run ? 11 : 6.5, amp = moving ? (run ? 0.72 : 0.42) : 0;
   m.legs.forEach((leg, i) => {
@@ -122,19 +123,38 @@ export function animateMonster(m, state, speed, dt, t) {
   const attackWindup = state === 'attack' && attackPhase < 0.28;
   const attackStrike = state === 'attack' && attackPhase >= 0.28 && attackPhase < 0.62;
   const attackRecover = state === 'attack' && attackPhase >= 0.62;
+  const attackHead = bodyType === 'bird'
+    ? (attackWindup ? -0.12 : attackStrike ? 0.95 : 0.18)
+    : bodyType === 'ape'
+      ? (attackWindup ? -0.55 : attackStrike ? 0.78 : 0.16)
+      : (attackWindup ? -0.38 : attackStrike ? 0.62 : 0.12);
   const headPitch = state === 'forage' ? 0.55 + Math.sin(t * 1.8) * 0.18
     : state === 'alert' || state === 'detected' ? -0.28
-    : state === 'attack' ? (attackWindup ? -0.38 : attackStrike ? 0.62 : 0.12)
+    : state === 'attack' ? attackHead
     : state === 'rest' ? 0.38 : state === 'hurt' ? -0.42 : state === 'dead' ? 0.72 : 0.02;
   m.head.rotation.x += (headPitch - m.head.rotation.x) * Math.min(1, safeDt * (attackStrike ? 18 : 9));
   const bob = moving ? Math.abs(Math.sin(t * freq)) * 0.07 : Math.sin(t * 1.7) * 0.02;
   const strikePulse = attackStrike ? Math.sin(((attackPhase - 0.28) / 0.34) * Math.PI) : 0;
-  const lunge = state === 'attack' ? (attackWindup ? -0.045 : strikePulse * 0.24) : 0;
+  // 依物种体型区分出招：鸟类俯冲啄击、猿类前扑挥击、四足类扑咬。
+  const lungeScale = bodyType === 'bird' ? 0.16 : bodyType === 'ape' ? 0.30 : 0.24;
+  const lunge = state === 'attack' ? (attackWindup ? -0.045 : strikePulse * lungeScale) : 0;
   m.body.position.z += (lunge - m.body.position.z) * Math.min(1, safeDt * (attackStrike ? 20 : 12));
+  if (state === 'attack') {
+    const pitch = attackWindup ? (bodyType === 'bird' ? -0.08 : -0.18) : attackStrike ? (bodyType === 'bird' ? -0.42 : bodyType === 'ape' ? -0.34 : -0.22) : 0;
+    const roll = bodyType === 'ape' && attackStrike ? Math.sin(attackPhase * 14) * 0.12 : 0;
+    m.body.rotation.x += (pitch - m.body.rotation.x) * Math.min(1, safeDt * 15);
+    m.body.rotation.z += (roll - m.body.rotation.z) * Math.min(1, safeDt * 12);
+  }
   if (state === 'dead') {
     m.deadT = Math.min(1, (m.deadT || 0) + safeDt * 1.35);
-    m.body.rotation.z += (1.25 * m.deadT - m.body.rotation.z) * Math.min(1, safeDt * 8);
+    const fallAngle = bodyType === 'bird' ? 1.48 : bodyType === 'ape' ? 1.05 : 1.25;
+    m.body.rotation.z += (fallAngle * m.deadT - m.body.rotation.z) * Math.min(1, safeDt * 8);
+    m.body.rotation.x += ((bodyType === 'bird' ? 0.18 : 0.06) * m.deadT - m.body.rotation.x) * Math.min(1, safeDt * 6);
     m.body.position.y += (-0.22 * m.deadT - m.body.position.y) * Math.min(1, safeDt * 8);
+    m.legs.forEach((leg, i) => {
+      const fold = bodyType === 'bird' ? (i % 2 ? 0.9 : -0.65) : (i < 2 ? 0.58 : -0.22);
+      leg.rotation.x += (fold * m.deadT - leg.rotation.x) * Math.min(1, safeDt * 5);
+    });
     m.group.visible = true;
   } else if (state === 'gone') {
     m.group.visible = false;
