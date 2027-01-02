@@ -2930,6 +2930,7 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
       m.target_food_patch_id = typeof m.target_food_patch_id === 'string' && ECOLOGY_FOOD_PATCHES[m.target_food_patch_id]
         ? m.target_food_patch_id : null;
       m.food_retry_tick = Number.isFinite(m.food_retry_tick) ? m.food_retry_tick : 0;
+      m.food_path = Array.isArray(m.food_path) ? m.food_path.filter(p => Number.isFinite(p?.x) && Number.isFinite(p?.z)).slice(0,120) : [];
       if (!m.waypoint || !Number.isFinite(m.waypoint.x) || !Number.isFinite(m.waypoint.z)) m.waypoint = null;
       if (m.current_state === 'dead' || m.current_state === 'gone') {
         m.hp = 0;
@@ -2946,11 +2947,73 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
     if (!(MONSTER_TRANSITIONS[m.current_state] || []).includes(next)) return false;
     m.current_state = next; m.state_since_tick = db.world.tick; return true;
   }
+  // 与3D场景核心保持一致的生态障碍：建筑地基、院墙/篱笆、村民碰撞体和溪流深水。
+  // 野生动物可穿过草地与树冠边缘，但不能穿墙、穿屋或穿过村民/深水。
+  const MONSTER_BUILDING_BLOCKS = [
+    [-14,-6,10,8], [16,-14,12,9], [-12,8,8,7], [14,4,8,7],
+    [30,-30,9,7], [-4,-34,9,7], [34,18,8,7], [-52,-20,8,7], [8,38,9,7]
+  ];
+  const MONSTER_FENCE_SEGMENTS = [
+    [-20,2.6,-15.6,2.6],[-12.4,2.6,-8,2.6],[-20,2.6,-20,-11],[-8,2.6,-8,-11],
+    [9,-7.6,14.2,-7.6],[17.8,-7.6,23,-7.6],[9,-7.6,9,-20],[23,-7.6,23,-20],
+    [-17,13,-13.6,13],[-10.4,13,-7,13],[-17,13,-17,3.4],[-7,13,-7,3.4],
+    [-41.4,18.9,-26.6,18.9],[-41.4,25.1,-26.6,25.1]
+  ];
+  const MONSTER_NPC_BLOCKS = [[-14,1.5,0.92],[-20,16,0.92],[8,12,0.92],[16,-7.5,0.92]];
+  function segmentDistance(x,z,x1,z1,x2,z2) {
+    const vx=x2-x1, vz=z2-z1, len=vx*vx+vz*vz;
+    const t=len ? Math.max(0,Math.min(1,((x-x1)*vx+(z-z1)*vz)/len)) : 0;
+    return Math.hypot(x-(x1+vx*t),z-(z1+vz*t));
+  }
   function monsterBlocked(x, z, species) {
     if (x < -76 || x > 76 || z < -76 || z > 76) return true;
     if (inSafeZone(x, z)) return true; // 安全区不入（追击到界脱战）
-    if (Math.abs(x + 34) < 3.8 && !(z > 14 && z < 30) && species.species_id !== 'species_xilin') return true; // 深水（溪鳞兽可浅滩）
+    if (Math.abs(x + 34) < 3.8 && !(z > 14 && z < 30)) return true; // 深水；所有物种都不能穿越河心
+    for (const [bx,bz,bw,bd] of MONSTER_BUILDING_BLOCKS)
+      if (Math.abs(x-bx) < bw/2+0.65 && Math.abs(z-bz) < bd/2+0.65) return true;
+    for (const [x1,z1,x2,z2] of MONSTER_FENCE_SEGMENTS)
+      if (segmentDistance(x,z,x1,z1,x2,z2) < 0.72) return true;
+    for (const [nx,nz,r] of MONSTER_NPC_BLOCKS)
+      if (Math.hypot(x-nx,z-nz) < r) return true;
     return false;
+  }
+  // 2米网格四向寻路：使用与妖兽移动相同的障碍判定，避免食物点隔墙/隔河直线穿越。
+  function findMonsterFoodPath(startX, startZ, targetX, targetZ, species) {
+    const sx=Math.round(startX/2), sz=Math.round(startZ/2);
+    const gx=Math.round(targetX/2), gz=Math.round(targetZ/2);
+    const key=(x,z)=>x+','+z, startKey=key(sx,sz), goalKey=key(gx,gz);
+    if (monsterBlocked(gx*2,gz*2,species)) return null;
+    const queue=[[sx,sz]], previous=new Map([[startKey,null]]);
+    const directions=[[1,0],[-1,0],[0,1],[0,-1]];
+    let found=false, cursor=0;
+    while (cursor<queue.length && cursor<12000) {
+      const [x,z]=queue[cursor++], current=key(x,z);
+      if (current===goalKey) { found=true; break; }
+      for (const [dx,dz] of directions) {
+        const nx=x+dx, nz=z+dz, next=key(nx,nz);
+        if (previous.has(next) || monsterBlocked(nx*2,nz*2,species)) continue;
+        previous.set(next,current); queue.push([nx,nz]);
+      }
+    }
+    if (!found) return null;
+    const cells=[]; let cursorKey=goalKey;
+    while (cursorKey && cursorKey!==startKey) {
+      const [x,z]=cursorKey.split(',').map(Number); cells.push({x:x*2,z:z*2});
+      cursorKey=previous.get(cursorKey);
+    }
+    cells.reverse();
+    const path=cells.filter((point,index)=>index>0 || Math.hypot(point.x-startX,point.z-startZ)>0.8);
+    const last=path[path.length-1];
+    if (!last || Math.hypot(last.x-targetX,last.z-targetZ)>0.2)
+      path.push({x:targetX,z:targetZ});
+    // 终点网格中心到真实资源坐标也必须可走，防止最后一步切入障碍边缘。
+    const from=path.length>1?path[path.length-2]:{x:startX,z:startZ};
+    const d=Math.hypot(targetX-from.x,targetZ-from.z), samples=Math.max(1,Math.ceil(d/0.5));
+    for(let i=1;i<=samples;i++) {
+      const t=i/samples;
+      if(monsterBlocked(from.x+(targetX-from.x)*t,from.z+(targetZ-from.z)*t,species)) return null;
+    }
+    return path;
   }
   function moveMonsterToward(m, tx, tz, speed, dt) {
     const dx = tx - m.x, dz = tz - m.z, d = Math.hypot(dx, dz);
@@ -3006,9 +3069,12 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
   }
   function chooseFoodPatch(m, foodDef, foodState) {
     const species = MONSTER_SPECIES[m.species_id];
-    return (foodDef?.patches || []).map(id => ({ id, def:ECOLOGY_FOOD_PATCHES[id], state:foodState[id] }))
-      .filter(p => p.def && p.state && p.state.stock > 0 && !monsterBlocked(p.def.x, p.def.z, species))
-      .sort((a,b) => Math.hypot(a.def.x-m.x,a.def.z-m.z)-Math.hypot(b.def.x-m.x,b.def.z-m.z))[0] || null;
+    return (foodDef?.patches || []).map(id => {
+      const def=ECOLOGY_FOOD_PATCHES[id], state=foodState[id];
+      return { id, def, state, path:def && state?.stock>0
+        ? findMonsterFoodPath(m.x,m.z,def.x,def.z,species) : null };
+    }).filter(p => p.def && p.state && p.state.stock > 0 && p.path)
+      .sort((a,b) => a.path.length-b.path.length)[0] || null;
   }
   // 各物种的日常活动半径与步态节奏：只影响生态移动，不改变战斗属性和掉落概率。
   function monsterRoamProfile(def) {
@@ -3089,13 +3155,16 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
             const currentTarget = m.target_food_patch_id && ECOLOGY_FOOD_PATCHES[m.target_food_patch_id]
               ? { id:m.target_food_patch_id, def:ECOLOGY_FOOD_PATCHES[m.target_food_patch_id], state:foodState[m.target_food_patch_id] } : null;
             let target = currentTarget && currentTarget.state?.stock > 0
-              ? currentTarget : chooseFoodPatch(m, foodDef, foodState);
+              ? { ...currentTarget, path:findMonsterFoodPath(m.x,m.z,currentTarget.def.x,currentTarget.def.z,def) }
+              : chooseFoodPatch(m, foodDef, foodState);
+            if (target && !target.path) target = chooseFoodPatch(m, foodDef, foodState);
             if (target && Math.hypot(target.def.x-m.x,target.def.z-m.z) <= 1.5) {
               target.state.stock = Math.max(0, target.state.stock - 1);
               m.forage_count += 1;
               m.last_forage_tick = db.world.tick;
               m.last_forage_resource = foodDef.resource;
               m.target_food_patch_id = null;
+              m.food_path = [];
               events.push({ type:'forage', monster_id:m.monster_id, resource:foodDef.resource, terrain:foodDef.terrain,
                 patch_id:target.id, patch_name:target.def.name, patch_x:target.def.x, patch_z:target.def.z,
                 patch_stock:target.state.stock, patch_max:target.state.max, count:m.forage_count });
@@ -3107,7 +3176,8 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
                   next_patch_id:next?.id || null });
                 if (next) {
                   m.target_food_patch_id = next.id;
-                  m.waypoint = { x:next.def.x, z:next.def.z };
+                  m.food_path = next.path;
+                  m.waypoint = next.path[0] || { x:next.def.x, z:next.def.z };
                 } else {
                   m.food_retry_tick = db.world.tick + 24;
                   setMonsterState(m, 'roam');
@@ -3115,10 +3185,12 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
               }
             } else if (target) {
               m.target_food_patch_id = target.id;
-              m.waypoint = { x:target.def.x, z:target.def.z };
+              m.food_path = target.path;
+              m.waypoint = target.path[0] || { x:target.def.x, z:target.def.z };
             } else {
               const depletedId = m.target_food_patch_id;
               m.target_food_patch_id = null;
+              m.food_path = [];
               if (depletedId) {
                 const depleted = ECOLOGY_FOOD_PATCHES[depletedId];
                 events.push({ type:'forage_depleted', monster_id:m.monster_id, patch_id:depletedId,
@@ -3151,6 +3223,8 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
       x:+m.x.toFixed(2), z:+m.z.toFixed(2), heading:+m.heading.toFixed(3),
       current_state:m.current_state, dist: dist === null ? null : +dist.toFixed(1),
       known_level:m.known_level, visual:def.visual, collision_r:def.visual.collision_r,
+      forage_target:m.target_food_patch_id ? ECOLOGY_FOOD_PATCHES[m.target_food_patch_id]?.name || null : null,
+      forage_route_remaining:Array.isArray(m.food_path) ? m.food_path.length : 0,
       hp_state: m.current_state === 'dead' ? 'dead' : m.hp / m.maxHp > 0.66 ? '完好' : m.hp / m.maxHp > 0.33 ? '受伤' : '重伤' };
     if (m.known_level < 1) return { ...base, monster_name:'未知妖兽', sign_text:def.sign_text,
       note:'尚未看清：只有轮廓与踪迹，靠近观察或循迹辨识后才知物种' };
