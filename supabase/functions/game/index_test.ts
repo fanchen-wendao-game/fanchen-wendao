@@ -776,8 +776,8 @@ test("3D ecology battle enforces spawn proximity, start replay, and dead-monster
   assert.ok(carcasses.some(corpse=>corpse.individual_id===killedIndividual.id&&corpse.state==="fresh"),
     "a hunted individual must leave a persistent fresh carcass at its actual position");
   const populationAfterKill = sharedPopulation.species[settledMonster.species_id];
-  assert.equal(populationAfterKill.habitatCounts.food_creek, populationAfterKill.habitatCounts.food_creek,
-    "shared habitat distribution remains a valid numeric record after hunting");
+  assert.equal(Object.values(populationAfterKill.habitatCounts).reduce((sum,n)=>sum+n,0),populationAfterKill.count,
+    "shared habitat counts must remain aligned with the species population after hunting");
   assert.ok(Number.isFinite(populationAfterKill.count) && populationAfterKill.count>=0);
   assert.ok(settledMonster.respawn_at_tick > snapshot.world_tick, "victory schedules a future respawn");
   assert.ok(Array.isArray(victory.drops) && victory.drops.length > 0);
