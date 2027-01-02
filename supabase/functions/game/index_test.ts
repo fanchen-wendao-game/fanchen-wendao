@@ -930,11 +930,13 @@ test("3D ecology battle enforces spawn proximity, start replay, and dead-monster
     beast.x = -43; beast.z = -36;
     beast.waypoint = { x:-43, z:-36 };
     beast.target_food_patch_id = null;
+    beast.forage_target_patch_id = null;
+    beast.forage_progress = 0;
     beast.food_retry_tick = 0;
     beast.aggro = false;
   }
   snapshot.state.characters[id].ecology.lastPlayerPos = { x:-20, z:16 };
-  for (let step=0;step<5;step++) {
+  for (let step=0;step<7;step++) {
     snapshot.state.characters[id].ecology.lastTickMs = Date.now() - 1100;
     const competition = await call("POST", "/ecology/tick", {
       characterId: id, place_id: "site_shixi", x: -20, z: 16, dt: 1
