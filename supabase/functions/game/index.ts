@@ -5226,7 +5226,7 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
       if (cache) {
         cache[activeRequestKey] = cachedResponse;
         const ids = Object.keys(cache);
-        if (ids.length > 300) for (const id of ids.slice(0, ids.length - 300)) delete cache[ids[i]];
+        if (ids.length > 300) for (const id of ids.slice(0, ids.length - 300)) delete cache[ids[0]];
         save();
       }
     }
