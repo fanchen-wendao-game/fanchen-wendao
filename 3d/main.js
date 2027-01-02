@@ -1256,7 +1256,11 @@ async function openNpcTopicMenu(personId, npcName) {
       return;
     }
     const line = reply.j.line || reply.j.textEntry?.text || '【文本待补】';
-    const memory = reply.j.memoryLine ? '<p class="note">共同记忆：' + escapeHtml(reply.j.memoryLine) + '</p>' : '';
+    const provenance = reply.j.memoryProvenance;
+    const memory = reply.j.memoryLine
+      ? '<p class="note">' + escapeHtml(provenance?.label || '共同经历') + '：' + escapeHtml(reply.j.memoryLine) +
+        (provenance ? '（可信度约' + Math.round((provenance.confidence ?? 1) * 100) + '%；' + escapeHtml(provenance.evidence || '') + '）' : '') + '</p>'
+      : '';
     const relationLine = '<p class="note">关系阶段：' + escapeHtml(reply.j.relationshipStage || '陌路') +
       (reply.j.settled ? ' · 本次深谈已结算' : ' · 此话题此前已结算') + '</p>';
     closeDialogue();
