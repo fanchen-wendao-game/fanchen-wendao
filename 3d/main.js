@@ -1863,25 +1863,51 @@ function hpBar(hp, max) {
   return `<div class="hpbar"><i style="width:${pct.toFixed(2)}%"></i></div>`;
 }
 let battleActionPending = false;
+let selectedBattleSkillId = '';
 function showBattle(b) {
   if (!b) return;
   battleState = b;
   resetWorldInput();
   battleEl.classList.add('show');
-  // 战斗日志来自服务端，插入 innerHTML 前统一转义，避免文本被当作标签执行。
-  const log = (b.log || []).slice(-4).map(l => `<div>${escapeHtml(l.text)}</div>`).join('');
+  const skills = Array.isArray(b.skills) ? b.skills : [];
+  if (!skills.some(skill => skill.technique_id === selectedBattleSkillId))
+    selectedBattleSkillId = skills[0]?.technique_id || '';
+  const selectedSkill = skills.find(skill => skill.technique_id === selectedBattleSkillId) || skills[0] || null;
+  const distance = Number.isFinite(b.monster?.x) && Number.isFinite(b.monster?.z)
+    ? Math.hypot(player.x - b.monster.x, player.z - b.monster.z) : Infinity;
+  const inAttackRange = distance <= 2.8;
+  const skillOptions = skills.map(skill => {
+    const readyText = skill.ready ? '可用' : `冷却至第${skill.ready_exchange}次交锋`;
+    return `<option value="${escapeHtml(skill.technique_id)}" ${skill.technique_id === selectedBattleSkillId ? 'selected' : ''}>${escapeHtml(skill.technique_name)} · ${escapeHtml(skill.skill_name)}（${readyText}）</option>`;
+  }).join('');
+  const skillInfo = selectedSkill
+    ? `${escapeHtml(selectedSkill.skill_name)} · ${selectedSkill.kind === 'damage' ? '攻击' : selectedSkill.kind === 'heal' ? '回复' : '护盾'} · ${selectedSkill.ready ? '当前可用' : `冷却至第${selectedSkill.ready_exchange}次交锋`}`
+    : '尚未习得可用于战斗的功法技能';
+  const log = (b.log || []).slice(-5).map(l => `<div>${escapeHtml(l.text)}</div>`).join('');
+  const pillRemaining = Number(b.pill?.remaining ?? Math.max(0, (b.pill?.maxPerBattle || 0) - (b.pill?.used || 0)));
+  const pillReady = pillRemaining > 0 && b.pill?.available !== false;
+  const artifactReady = !!b.artifact?.obtained && b.artifact?.state === 'hovering' &&
+    Number(b.artifact?.durability) > 0 && Number(b.exchange) >= Number(b.artifact?.ready_exchange || 1);
   battleEl.innerHTML = `
-    <div class="bhead"><b>${escapeHtml(b.monster_name)}</b><span>第${escapeHtml(b.exchange)}次交锋 · 撤退率${escapeHtml(b.retreat_rate)}%</span></div>
-    ${hpBar(b.monster.hp, b.monster.maxHp)}<div class="bnum">妖兽气血 ${b.monster.hp}/${b.monster.maxHp} · ${escapeHtml(b.monster.current_state)}</div>
-    ${hpBar(b.player.hp, b.player.maxHp)}<div class="bnum">你的气血 ${b.player.hp}/${b.player.maxHp}${b.player.shield ? ` · 护盾${b.player.shield}` : ''}</div>
+    <div class="bhead"><b>${escapeHtml(b.monster_name)}</b><span>第${escapeHtml(b.exchange)} / ${escapeHtml(b.maxExchanges)}次交锋</span></div>
+    <div class="bmeta"><span>撤退成功率 ${escapeHtml(b.retreat_rate)}%</span><span>双方距离 ${Number.isFinite(distance) ? distance.toFixed(1) + '米' : '未知'}</span></div>
+    ${hpBar(b.monster.hp, b.monster.maxHp)}<div class="bnum">妖兽气血 ${escapeHtml(b.monster.hp)}/${escapeHtml(b.monster.maxHp)} · ${escapeHtml(b.monster.current_state)}</div>
+    ${hpBar(b.player.hp, b.player.maxHp)}<div class="bnum">你的气血 ${escapeHtml(b.player.hp)}/${escapeHtml(b.player.maxHp)}${b.player.shield ? ` · 护盾${escapeHtml(b.player.shield)}` : ''}</div>
+    <div class="bskill"><label for="battleSkillSelect">功法技能</label><select id="battleSkillSelect" ${skills.length ? '' : 'disabled'}>${skillOptions || '<option>暂无可用功法</option>'}</select><small>${skillInfo}</small></div>
+    <div class="bstatus">${inAttackRange ? '已进入普通攻击距离，可以出手。' : '距离较远：先观察/防御一回合，让妖兽主动逼近后再攻击。'}</div>
     <div class="blog">${log}</div>
     <div class="bbtns">
-      <button data-act="attack">攻击</button><button data-act="skill">功法</button>
-      <button data-act="defend">防御</button><button data-act="pill">服丹(${b.pill.used}/${b.pill.maxPerBattle})</button>
-      <button data-act="artifact">照水月华</button><button data-act="retreat">撤退</button>
+      <button data-act="attack" ${!inAttackRange ? 'disabled title="距离超过2.8米，等待妖兽靠近"' : ''}>普通攻击</button>
+      <button data-act="skill" ${!selectedSkill || !selectedSkill.ready ? 'disabled title="未习得技能或技能冷却中"' : ''}>施展功法</button>
+      <button data-act="defend">防御</button>
+      <button data-act="pill" ${!pillReady ? 'disabled title="无可用丹药或本场服丹次数已满"' : ''}>服丹（余${pillRemaining}）</button>
+      <button data-act="artifact" ${!artifactReady ? 'disabled title="法宝未悬浮、耐久不足或仍在冷却"' : ''}>照水月华</button>
+      <button data-act="retreat">尝试撤退</button>
     </div>`;
-  battleEl.querySelectorAll('button').forEach(btn => {
-    btn.disabled = battleActionPending;
+  const skillSelect = battleEl.querySelector('#battleSkillSelect');
+  skillSelect?.addEventListener('change', () => { selectedBattleSkillId = skillSelect.value; showBattle(battleState); });
+  battleEl.querySelectorAll('.bbtns button').forEach(btn => {
+    btn.disabled = btn.disabled || battleActionPending;
     btn.addEventListener('click', () => battleAct(btn.dataset.act));
   });
 }
@@ -1894,7 +1920,10 @@ async function battleAct(action) {
   const battleId = battleState.battle_id;
   const body = { characterId, op: 'act', action, x: +player.x.toFixed(2), z: +player.z.toFixed(2),
     place_id: SCENE.place_id, requestId: 'b3d_' + battleId + '_' + battleState.exchange + '_' + action };
-  if (action === 'skill') body.skillId = (storyState && window.__fcSkillId) || 'xiwen';
+  if (action === 'skill') {
+    body.skillId = battleEl.querySelector('#battleSkillSelect')?.value || selectedBattleSkillId;
+    if (!body.skillId) { showToast('尚未习得可用功法'); return; }
+  }
   // 仅在请求发出时触发动作；最终受击/死亡必须以服务端结算为准。
   if (['attack', 'skill', 'artifact'].includes(action)) setCharacterAssetState(playerMesh, 'attack');
   let r;
@@ -1910,6 +1939,7 @@ async function battleAct(action) {
   }
   if (!r?.j?.ok) {
     showToast(r?.j?.error || '战斗请求未成功，状态未更新');
+    if (battleState) showBattle(battleState);
     return;
   }
   if (r.j.ecology) applyEcology(r.j.ecology);
@@ -1928,10 +1958,10 @@ async function battleAct(action) {
   const afterPlayerHp = Number(settledBattle?.player?.hp);
   const afterMonsterHp = Number(settledBattle?.monster?.hp);
   // 仅在服务端确认妖兽气血下降时显示命中反馈；未命中不生成命中特效。
-  if (['skill', 'artifact'].includes(action) &&
+  if (['attack', 'skill', 'artifact'].includes(action) &&
       Number.isFinite(beforeMonsterHp) && Number.isFinite(afterMonsterHp) &&
       afterMonsterHp < beforeMonsterHp && settledBattle?.monster) {
-    const impactKind = action === 'artifact' ? 'artifact' : 'skill';
+    const impactKind = action === 'artifact' ? 'artifact' : action === 'attack' ? 'attack' : 'skill';
     spawnCombatImpact(impactKind, settledBattle.monster.x, settledBattle.monster.z);
   }
   if (r.j.outcome === 'defeat' || (r.j.done && r.j.outcome === 'defeat')) {
