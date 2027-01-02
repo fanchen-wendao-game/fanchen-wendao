@@ -1093,6 +1093,73 @@ test("3D ecology battle enforces spawn proximity, start replay, and dead-monster
   assert.ok(dryHydrationLoss > rainHydrationLoss,
     "dry wind must increase thirst faster than rain");
 
+  // 捕食闭环：夜林枭只捕食矩阵允许的受伤林獾；成功自然死亡不触发玩家掉落，失败则猎物逃生并留下伤势。
+  const ecologyForHunt=snapshot.state.characters[id].ecology;
+  const owl=ecologyForHunt.monsters.mon_yehu_hill;
+  const badger=ecologyForHunt.monsters.mon_huimao_forest_e;
+  let nightHuntTick=Math.floor(snapshot.world_tick/96)*96+90;
+  if(nightHuntTick<=snapshot.world_tick) nightHuntTick+=96;
+  snapshot.world_tick=nightHuntTick;
+  snapshot.state.world.tick=nightHuntTick;
+  snapshot.state.characters[id].ecology.lastPlayerPos={x:-20,z:16};
+  owl.x=-39; owl.z=16; owl.current_state="forage"; owl.aggro=false;
+  owl.waypoint={x:-39,z:16}; owl.hunt_target_id=null; owl.hunt_path=[];
+  owl.hunt_cooldown_tick=0; owl.hunt_attempts=0; owl.predation_hunger=100; owl.stamina=100;
+  badger.x=-38; badger.z=16; badger.current_state="forage"; badger.aggro=false;
+  badger.waypoint={x:-38,z:16}; badger.forage_target_patch_id=null; badger.target_food_patch_id=null;
+  badger.hp=1; badger.maxHp=42; badger.stamina=0; badger.flee_from_x=null; badger.flee_from_z=null;
+  const hashForEcologyTest=value=>{
+    let h=2166136261;
+    for(const ch of value){h^=ch.charCodeAt(0);h=Math.imul(h,16777619);}
+    return ((h>>>0)%100000)/100000;
+  };
+  let successAttempt=1;
+  while(successAttempt<100 && hashForEcologyTest(id+"|predation|"+owl.monster_id+"|"+badger.monster_id+"|"+nightHuntTick+"|"+successAttempt)>=0.9) successAttempt++;
+  owl.hunt_attempts=successAttempt-1;
+  const inventoryBeforePredation={...snapshot.state.characters[id].inventory};
+  const dropsBeforePredation=snapshot.state.characters[id].ecology.dropLog.length;
+  snapshot.state.characters[id].ecology.lastTickMs=Date.now()-1100;
+  const hunted=await call("POST","/ecology/tick",{characterId:id,place_id:"site_shixi",x:-20,z:16,dt:1},token);
+  assert.equal(hunted.status,200,JSON.stringify(hunted.body));
+  assert.ok(hunted.body.events.some(event=>event.type==="hunt_spotted"&&event.prey_id==="mon_huimao_forest_e"),
+    "the nocturnal predator must discover only a species allowed by its prey matrix");
+  assert.ok(hunted.body.events.some(event=>event.type==="predation_kill"&&event.prey_id==="mon_huimao_forest_e"),
+    "a successful pounce must resolve a server-authoritative predation kill");
+  const huntedBadger=snapshot.state.characters[id].ecology.monsters.mon_huimao_forest_e;
+  assert.equal(huntedBadger.current_state,"dead");
+  assert.equal(huntedBadger.hp,0);
+  assert.ok(huntedBadger.respawn_at_tick>snapshot.world_tick,"natural predation death must use the existing corpse and respawn lifecycle");
+  assert.equal(snapshot.state.characters[id].ecology.dropLog.length,dropsBeforePredation,
+    "wildlife predation must never create player loot records");
+  for(const [item,count] of Object.entries(inventoryBeforePredation))
+    assert.equal(snapshot.state.characters[id].inventory[item]||0,count||0,
+      "wildlife predation must not alter player inventory");
+  assert.ok(snapshot.state.characters[id].story.facts.some(fact=>fact.fact_id.includes("fact_ecology_predation_kill")),
+    "a witnessed predation event must become a character-specific story fact");
+  assert.ok((snapshot.state.world.npcMemory.person_a_he||[]).some(memory=>
+    memory.characterId===id&&/捕食/.test(memory.text)),
+    "NPCs near the event must remember the predation they witnessed");
+
+  // 第二次独立判定构造逃脱结果：高体力猎物挣脱扑击，不产生死亡或玩家掉落。
+  owl.x=-39; owl.z=16; owl.current_state="forage"; owl.aggro=false; owl.waypoint={x:-39,z:16};
+  owl.hunt_target_id=null; owl.hunt_path=[]; owl.hunt_cooldown_tick=0; owl.predation_hunger=100;
+  badger.x=-38; badger.z=16; badger.current_state="forage"; badger.aggro=false;
+  badger.waypoint={x:-38,z:16}; badger.hp=32; badger.maxHp=42; badger.stamina=100;
+  badger.respawn_at_tick=null; badger.flee_from_x=null; badger.flee_from_z=null;
+  const escapeChance=Math.min(0.9,0.56+(5.6-3.8)*0.055+(1-32/42)*0.34);
+  let failedAttempt=1;
+  while(failedAttempt<100 && hashForEcologyTest(id+"|predation|"+owl.monster_id+"|"+badger.monster_id+"|"+nightHuntTick+"|"+failedAttempt)<escapeChance) failedAttempt++;
+  owl.hunt_attempts=failedAttempt-1;
+  snapshot.state.characters[id].ecology.lastTickMs=Date.now()-1100;
+  const escaped=await call("POST","/ecology/tick",{characterId:id,place_id:"site_shixi",x:-20,z:16,dt:1},token);
+  assert.equal(escaped.status,200,JSON.stringify(escaped.body));
+  assert.ok(escaped.body.events.some(event=>event.type==="predation_escape"&&event.prey_id==="mon_huimao_forest_e"),
+    "an independent failed pounce roll must allow the prey to escape");
+  const escapedBadger=snapshot.state.characters[id].ecology.monsters.mon_huimao_forest_e;
+  assert.equal(escapedBadger.current_state,"flee");
+  assert.ok(escapedBadger.hp<32&&escapedBadger.hp>0,"failed predation may injure but must not kill the escaping prey");
+  assert.equal(snapshot.state.characters[id].ecology.dropLog.length,dropsBeforePredation);
+
   // 领地冲突：野猪驱赶靠近的青角鹿，鹿沿威胁来源反方向逃离；附近阿禾只能记住现场目击的事件。
   const pig = snapshot.state.characters[id].ecology.monsters.mon_heimane_field;
   const deer = snapshot.state.characters[id].ecology.monsters.mon_qingjiao_slope;
