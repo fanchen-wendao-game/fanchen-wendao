@@ -3448,8 +3448,9 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
       const records=registry.bySpecies[spawn.species_id]||[];
       if(current&&records.some(item=>item.id===current&&item.alive!==false)) continue;
       const rule=ECOLOGY_POPULATION_RULES[spawn.species_id];
-      const patchId=Object.keys(ECOLOGY_FOOD_PATCHES).find(id=>ECOLOGY_FOOD_PATCHES[id].habitat===spawn.habitat_id)
-        ||rule?.patches?.[0];
+      const patchId=(rule?.patches||[]).slice().sort((a,b)=>
+        Math.hypot(ECOLOGY_FOOD_PATCHES[a].x-spawn.x,ECOLOGY_FOOD_PATCHES[a].z-spawn.z)-
+        Math.hypot(ECOLOGY_FOOD_PATCHES[b].x-spawn.x,ECOLOGY_FOOD_PATCHES[b].z-spawn.z))[0];
       const candidate=records.find(item=>item.alive!==false&&item.habitat_id===patchId&&
         !Object.values(world.ecologySpawnBindings).includes(item.id))
         ||records.find(item=>item.alive!==false&&!Object.values(world.ecologySpawnBindings).includes(item.id));
