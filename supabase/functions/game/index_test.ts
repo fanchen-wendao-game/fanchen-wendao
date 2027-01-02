@@ -1590,6 +1590,31 @@ test("wildlife hunger causes food-seeking and deterministic natural injury/death
   assert.ok(snapshot.state.world.npcMemory.person_a_he.some(memory=>
     memory.characterId===id&&memory.eventId===sharedPredation.id&&memory.source==="hearsay"&&memory.heardFrom==="person_shen_yanshu"),
     "after the delay, a nearby NPC must receive the event as hearsay without upgrading it to direct witness knowledge");
+  const commissionList=await handler({method:"GET",pathname:"/ecology/commissions",
+    headers:{"x-forwarded-for":"127.0.0.1",authorization:`Bearer ${login.body.token}`},
+    query:new URLSearchParams({characterId:id})});
+  assert.equal(commissionList.status,200,JSON.stringify(commissionList.body));
+  const commission=commissionList.body.commissions.find(item=>item.event_id===sharedPredation.id);
+  assert.ok(commission&&commission.state==="available"&&commission.source==="witness",
+    "a real NPC witness memory must generate an available wildlife investigation commission");
+  const accepted=await handler({method:"POST",pathname:"/ecology/commission",
+    headers:{"x-forwarded-for":"127.0.0.1",authorization:`Bearer ${login.body.token}`},
+    body:{characterId:id,event_id:sharedPredation.id,op:"accept"}});
+  assert.equal(accepted.status,200,JSON.stringify(accepted.body));
+  assert.equal(accepted.body.commission.state,"active","commission must enter active state after acceptance");
+  const beforeCommissionReward=snapshot.state.characters[id].copper;
+  snapshot.state.characters[id].pos={place_id:"site_shixi",x:-14,z:1.5};
+  const completed=await handler({method:"POST",pathname:"/ecology/commission",
+    headers:{"x-forwarded-for":"127.0.0.1",authorization:`Bearer ${login.body.token}`},
+    body:{characterId:id,event_id:sharedPredation.id,op:"complete"}});
+  assert.equal(completed.status,200,JSON.stringify(completed.body));
+  assert.equal(completed.body.commission.state,"completed","commission must complete only after reaching the recorded event site");
+  assert.equal(snapshot.state.characters[id].copper,beforeCommissionReward+commission.reward_copper,
+    "commission reward must be settled exactly once after server-side location verification");
+  const duplicateComplete=await handler({method:"POST",pathname:"/ecology/commission",
+    headers:{"x-forwarded-for":"127.0.0.1",authorization:`Bearer ${login.body.token}`},
+    body:{characterId:id,event_id:sharedPredation.id,op:"complete"}});
+  assert.equal(duplicateComplete.status,400,"a completed commission cannot be claimed twice");
   assert.ok(populationAfter.day >= populationBefore.day + 3, "world-time advancement must process every elapsed ecology day");
   const agedWildlife = populationAfter.individuals.find(item => item.id === trackedWildlifeId);
   assert.ok(agedWildlife && agedWildlife.age_days >= trackedWildlifeAge + 3,
