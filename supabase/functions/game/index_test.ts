@@ -1599,6 +1599,47 @@ test("wildlife hunger causes food-seeking and deterministic natural injury/death
     assert.equal(species.habitats.reduce((sum, habitat) => sum + habitat.count, 0), species.count,
       "habitat distribution must equal the species population total");
   }
+  // 第二轮验证：亲代在同一栖息地时，幼兽获得保护加成并可成功逃脱。
+  const currentRegistry=snapshot.state.world.ecologyIndividuals;
+  const currentPredators=currentRegistry.bySpecies.species_yehu||[];
+  const currentHunter=currentPredators.find(item=>item.id==="test_owl_predator");
+  assert.ok(currentHunter,"the shared predator must persist across world snapshots");
+  const guardDay=Math.floor(snapshot.world_tick/96)+1;
+  for(const other of currentPredators) if(other!==currentHunter) {
+    other.satiety=100;other.last_predation_day=guardDay+10;
+  }
+  currentHunter.habitat_id="food_hill";currentHunter.satiety=0;currentHunter.last_predation_day=guardDay-999;
+  const guardPreyRecords=currentRegistry.bySpecies.species_huimao;
+  for(const item of guardPreyRecords) if(item.alive!==false) {item.alive=false;item.death_reason="test_fixture_reset";}
+  const [mother,father,guardedChild]=guardPreyRecords.slice(0,3);
+  mother.id="test_guard_mother";mother.alive=true;mother.habitat_id="food_forest";
+  mother.life_stage="adult";mother.age_days=260;mother.parent_ids=[];mother.mate_id=null;
+  father.id="test_guard_father";father.alive=true;father.habitat_id="food_forest";
+  father.life_stage="adult";father.age_days=280;father.parent_ids=[];father.mate_id=null;
+  let guardedId="test_guarded_juvenile",guardSuffix=0;
+  while(stableRoll(`predation:${currentHunter.id}:${guardedId}:${guardDay}`)<0.075264)
+    guardedId=`test_guarded_juvenile_${++guardSuffix}`;
+  guardedChild.id=guardedId;guardedChild.alive=true;guardedChild.habitat_id="food_forest";
+  guardedChild.life_stage="juvenile";guardedChild.age_days=20;guardedChild.parent_ids=[mother.id,father.id];
+  guardedChild.mate_id=null;guardedChild.pregnant_until_day=null;
+  const guardPreyPopulation=snapshot.state.world.ecologyPopulation.species.species_huimao;
+  guardPreyPopulation.count=3;guardPreyPopulation.habitatCounts.food_forest=3;
+  guardPreyPopulation.habitatCounts.food_forest_west=0;
+  const guardRest=await call("POST","/action",{
+    characterId:id,action:"rest",ticks:96,requestId:"wildlife-parental-defense-day"
+  },login.body.token);
+  assert.equal(guardRest.status,200,JSON.stringify(guardRest.body));
+  const guardView=await handler({method:"GET",pathname:"/ecology",
+    headers:{"x-forwarded-for":"127.0.0.1",authorization:`Bearer ${login.body.token}`},
+    query:new URLSearchParams({characterId:id})});
+  assert.equal(guardView.status,200,JSON.stringify(guardView.body));
+  assert.equal(snapshot.state.world.ecologyIndividuals.bySpecies.species_huimao.find(item=>item.id===guardedId)?.alive,true,
+    "a juvenile protected by living parents must survive the deterministic predation attempt");
+  assert.ok(guardView.body.ecology.population.recentEvents.some(event=>
+    event.type==="predation_escape"&&event.prey_id===guardedId&&event.guarded===true),
+    "parental protection must be recorded as a guarded escape event");
+  assert.equal(guardView.body.ecology.population.individuals.find(item=>item.id===guardedId)?.behavior_state,"guarded",
+    "the protected juvenile must expose its guarded behavior state to the 3D client");
   const monsterId = "mon_huimao_forest_e";
   const monster = snapshot.state.characters[id].ecology.monsters[monsterId];
   assert.equal(monster.satiety, 100, "new wildlife must start with full satiety");
