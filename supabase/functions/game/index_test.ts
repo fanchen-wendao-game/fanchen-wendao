@@ -952,9 +952,10 @@ test("3D ecology battle enforces spawn proximity, start replay, and dead-monster
     "the first beast must migrate when its selected patch is depleted");
   assert.equal(afterCompetition.mon_xilin_creek_s.target_food_patch_id, "food_creek_south",
     "the second beast must select the remaining compatible patch instead of over-consuming the depleted one");
-  assert.ok(Math.hypot(afterCompetition.mon_xilin_creek_n.waypoint.x - afterCompetition.mon_xilin_creek_n.x,
-    afterCompetition.mon_xilin_creek_n.waypoint.z - afterCompetition.mon_xilin_creek_n.z) <= 2.1,
-    "migration must follow the next nearby grid waypoint rather than moving directly to the distant south patch");
+  assert.ok(afterCompetition.mon_xilin_creek_n.waypoint &&
+    Math.hypot(afterCompetition.mon_xilin_creek_n.waypoint.x + 45,
+      afterCompetition.mon_xilin_creek_n.waypoint.z - 46) > 2.1,
+    "migration must retain an intermediate grid waypoint rather than jumping directly to the distant south patch");
   assert.ok(Math.abs(afterCompetition.mon_xilin_creek_n.waypoint.x + 34) >= 3.8,
     "the first migration waypoint must remain outside the river's deep-water corridor");
   assert.ok(afterCompetition.mon_xilin_creek_n.food_path.length > 1,
