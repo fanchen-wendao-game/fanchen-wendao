@@ -1673,6 +1673,8 @@ const AMBIENT_EVENTS = [
   { id:'field_harvest', name:'灵田丰收', place:'顾氏旧宅', period:672, offset:384, duration:192, effect:'灵谷穗采集+1', gatherItem:'灵谷穗', gatherBonus:1 },
   { id:'sect_exam', name:'宗门小考', place:'栖霞门外院', period:960, offset:0, duration:192, effect:'栖霞委托报酬+20%、栖霞修炼效率+10%', questPlace:'栖霞门外院', questPct:20, cultivatePlace:'栖霞门外院', cultivatePct:10 },
   { id:'sandstorm', name:'边境风沙', place:'赤砂关外', period:768, offset:480, duration:144, effect:'赤砂采集-1', gatherPlace:'赤砂关外', gatherBonus:-1 },
+  { id:'rain_shixi', name:'石溪润雨', place:'石溪村外围', period:768, offset:240, duration:144, effect:'溪谷与林地食物恢复加快' },
+  { id:'dry_wind', name:'山口旱风', place:'石溪村山坡', period:960, offset:720, duration:120, effect:'草坡与田埂食物恢复减慢' },
 ];
 const LOCATION_EVENTS = {
   '石溪村':[
@@ -1942,12 +1944,19 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
       for (const n of RESOURCE_NODES) { const r = w.resources[n.id]; r.stock = Math.min(r.max, r.stock + regenSteps); }
       w.lastRegenTick += regenSteps * 24;
     }
-    // 野生食物带每24世界tick按各自速率自然恢复，离线期间通过世界tick一次性补算。
+    // 野生食物带按每24世界tick恢复；逐个历史周期结算天气，离线补算不会把当前天气错误套用到全部历史。
     const food = ensureEcologyFood();
     for (const [id, def] of Object.entries(ECOLOGY_FOOD_PATCHES)) {
       const patch = food[id], steps = Math.floor((w.tick - patch.lastRegenTick) / 24);
       if (steps > 0) {
-        patch.stock = Math.min(patch.max, patch.stock + steps * def.regen);
+        let gained = 0;
+        for (let step = 1; step <= steps; step++) {
+          const regenTick = patch.lastRegenTick + step * 24;
+          const rain = AMBIENT_EVENTS.some(e => e.id === 'rain_shixi' && ((regenTick + e.offset) % e.period) < e.duration);
+          const dry = AMBIENT_EVENTS.some(e => e.id === 'dry_wind' && ((regenTick + e.offset) % e.period) < e.duration);
+          gained += Math.max(0, def.regen + (rain ? (def.rain || 0) : 0) - (dry ? (def.dry || 0) : 0));
+        }
+        patch.stock = Math.min(patch.max, patch.stock + gained);
         patch.lastRegenTick += steps * 24;
       }
     }
@@ -2913,6 +2922,9 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
       m.forage_count = Number.isFinite(m.forage_count) ? Math.max(0, Math.floor(m.forage_count)) : 0;
       m.last_forage_tick = Number.isFinite(m.last_forage_tick) ? m.last_forage_tick : null;
       m.last_forage_resource = typeof m.last_forage_resource === 'string' ? m.last_forage_resource : null;
+      m.target_food_patch_id = typeof m.target_food_patch_id === 'string' && ECOLOGY_FOOD_PATCHES[m.target_food_patch_id]
+        ? m.target_food_patch_id : null;
+      m.food_retry_tick = Number.isFinite(m.food_retry_tick) ? m.food_retry_tick : 0;
       if (!m.waypoint || !Number.isFinite(m.waypoint.x) || !Number.isFinite(m.waypoint.z)) m.waypoint = null;
       if (m.current_state === 'dead' || m.current_state === 'gone') {
         m.hp = 0;
@@ -2952,21 +2964,28 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
   function isNightTick() { const phase = db.world.tick % 96; return phase < 20 || phase >= 80; }
   // 物种觅食档案：记录生态行为，不直接生成玩家物品，避免把动物觅食误算成玩家采集收益。
   const MONSTER_FORAGE = {
-    species_xilin:{ resource:'溪虾与水草', terrain:'溪流浅滩', duration:3, patch:'food_creek' },
-    species_huimao:{ resource:'林下菌果', terrain:'灌木与腐叶层', duration:4, patch:'food_forest' },
-    species_qingjiao:{ resource:'嫩草与药草', terrain:'草坡', duration:5, patch:'food_slope' },
-    species_heimane:{ resource:'野根茎与落果', terrain:'田埂林缘', duration:3, patch:'food_field' },
-    species_kuangshi:{ resource:'岩缝虫类', terrain:'矿道岩壁', duration:6, patch:'food_mine' },
-    species_yehu:{ resource:'林间小兽', terrain:'密林枝间', duration:4, patch:'food_hill' }
+    species_xilin:{ resource:'溪虾与水草', terrain:'溪流浅滩', duration:3, patches:['food_creek','food_creek_south'] },
+    species_huimao:{ resource:'林下菌果', terrain:'灌木与腐叶层', duration:4, patches:['food_forest','food_forest_west'] },
+    species_qingjiao:{ resource:'嫩草与药草', terrain:'草坡', duration:5, patches:['food_slope','food_slope_east'] },
+    species_heimane:{ resource:'野根茎与落果', terrain:'田埂林缘', duration:3, patches:['food_field','food_field_west'] },
+    species_kuangshi:{ resource:'岩缝虫类', terrain:'矿道岩壁', duration:6, patches:['food_mine','food_mine_north'] },
+    species_yehu:{ resource:'林间小兽', terrain:'密林枝间', duration:4, patches:['food_hill','food_hill_west'] }
   };
-  // 全服共享的野生食物资源：与玩家背包、采集资源分离，避免妖兽觅食凭空生成玩家物品。
+  // 全服共享食物带：坐标与石溪村地形一致；每种食性有多个可迁移觅食点。
+  // 雨润溪谷/林地，旱风降低草坡与田埂补给；库存只属于世界生态，不进入玩家背包。
   const ECOLOGY_FOOD_PATCHES = {
-    food_creek:{ name:'溪滩食物带', max:36, regen:3 },
-    food_forest:{ name:'林下菌果带', max:28, regen:2 },
-    food_slope:{ name:'草坡嫩草带', max:42, regen:4 },
-    food_field:{ name:'田埂根茎带', max:30, regen:2 },
-    food_mine:{ name:'矿道虫群带', max:20, regen:1 },
-    food_hill:{ name:'后山小兽活动带', max:18, regen:1 }
+    food_creek:{ name:'溪滩食物带·北', terrain:'溪流浅滩', habitat:'溪谷', x:-43, z:-36, species:'species_xilin', max:36, regen:3, rain:1 },
+    food_creek_south:{ name:'溪滩食物带·南', terrain:'溪流浅滩', habitat:'溪谷', x:-45, z:46, species:'species_xilin', max:24, regen:2, rain:1 },
+    food_forest:{ name:'林下菌果带·东', terrain:'灌木与腐叶层', habitat:'东侧林地', x:54, z:-42, species:'species_huimao', max:28, regen:2, rain:1 },
+    food_forest_west:{ name:'林下菌果带·西', terrain:'灌木与腐叶层', habitat:'西侧林地', x:-62, z:-12, species:'species_huimao', max:22, regen:2, rain:1 },
+    food_slope:{ name:'草坡嫩草带·西', terrain:'草坡', habitat:'西南草坡', x:-54, z:38, species:'species_qingjiao', max:42, regen:4, dry:1 },
+    food_slope_east:{ name:'草坡嫩草带·东', terrain:'草坡', habitat:'东侧山坡', x:58, z:8, species:'species_qingjiao', max:30, regen:3, dry:1 },
+    food_field:{ name:'田埂根茎带·东', terrain:'田埂林缘', habitat:'东南田埂', x:60, z:52, species:'species_heimane', max:30, regen:2, dry:1 },
+    food_field_west:{ name:'田埂根茎带·西', terrain:'田埂林缘', habitat:'西南田埂', x:-60, z:52, species:'species_heimane', max:24, regen:2, dry:1 },
+    food_mine:{ name:'矿道虫群带·南', terrain:'矿道岩壁', habitat:'旧矿道', x:-60, z:-58, species:'species_kuangshi', max:20, regen:1 },
+    food_mine_north:{ name:'矿道虫群带·北', terrain:'矿道岩壁', habitat:'北侧岩壁', x:-50, z:-68, species:'species_kuangshi', max:16, regen:1 },
+    food_hill:{ name:'后山小兽活动带·东', terrain:'密林枝间', habitat:'后山密林', x:22, z:-62, species:'species_yehu', max:18, regen:1 },
+    food_hill_west:{ name:'后山小兽活动带·西', terrain:'密林枝间', habitat:'西侧密林', x:60, z:-62, species:'species_yehu', max:14, regen:1 }
   };
   function ensureEcologyFood() {
     const w = db.world;
@@ -2976,8 +2995,15 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
       patch.max = def.max;
       patch.stock = Number.isFinite(patch.stock) ? Math.max(0, Math.min(def.max, patch.stock)) : def.max;
       patch.lastRegenTick = Number.isFinite(patch.lastRegenTick) ? patch.lastRegenTick : w.tick;
+      patch.x = def.x; patch.z = def.z; patch.terrain = def.terrain; patch.habitat = def.habitat;
     }
     return w.ecologyFood;
+  }
+  function chooseFoodPatch(m, foodDef, foodState) {
+    const species = MONSTER_SPECIES[m.species_id];
+    return (foodDef?.patches || []).map(id => ({ id, def:ECOLOGY_FOOD_PATCHES[id], state:foodState[id] }))
+      .filter(p => p.def && p.state && p.state.stock > 0 && !monsterBlocked(p.def.x, p.def.z, species))
+      .sort((a,b) => Math.hypot(a.def.x-m.x,a.def.z-m.z)-Math.hypot(b.def.x-m.x,b.def.z-m.z))[0] || null;
   }
   // 各物种的日常活动半径与步态节奏：只影响生态移动，不改变战斗属性和掉落概率。
   function monsterRoamProfile(def) {
@@ -3052,30 +3078,58 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
       } else if (['roam','forage'].includes(m.current_state)) {
         const profile = monsterRoamProfile(def);
         if (!m.waypoint || Math.hypot(m.waypoint.x - m.x, m.waypoint.z - m.z) < 1.2) {
-          if (m.waypoint && m.current_state === 'forage') {
-            const food = MONSTER_FORAGE[m.species_id] || { resource:'野外食物', terrain:def.habitat_conditions?.terrain || '栖息地' };
-            const patches = ensureEcologyFood();
-            const patch = food.patch ? patches[food.patch] : null;
-            if (patch && patch.stock > 0) {
-              patch.stock -= 1;
+          if (m.current_state === 'forage' && db.world.tick >= m.food_retry_tick) {
+            const foodDef = MONSTER_FORAGE[m.species_id];
+            const foodState = ensureEcologyFood();
+            const currentTarget = m.target_food_patch_id && ECOLOGY_FOOD_PATCHES[m.target_food_patch_id]
+              ? { id:m.target_food_patch_id, def:ECOLOGY_FOOD_PATCHES[m.target_food_patch_id], state:foodState[m.target_food_patch_id] } : null;
+            let target = currentTarget && currentTarget.state?.stock > 0
+              ? currentTarget : chooseFoodPatch(m, foodDef, foodState);
+            if (target && Math.hypot(target.def.x-m.x,target.def.z-m.z) <= 1.5) {
+              target.state.stock = Math.max(0, target.state.stock - 1);
               m.forage_count += 1;
               m.last_forage_tick = db.world.tick;
-              m.last_forage_resource = food.resource;
-              events.push({ type:'forage', monster_id:m.monster_id, resource:food.resource, terrain:food.terrain,
-                patch_id:food.patch, patch_name:ECOLOGY_FOOD_PATCHES[food.patch].name,
-                patch_stock:patch.stock, patch_max:patch.max, count:m.forage_count });
+              m.last_forage_resource = foodDef.resource;
+              m.target_food_patch_id = null;
+              events.push({ type:'forage', monster_id:m.monster_id, resource:foodDef.resource, terrain:foodDef.terrain,
+                patch_id:target.id, patch_name:target.def.name, patch_x:target.def.x, patch_z:target.def.z,
+                patch_stock:target.state.stock, patch_max:target.state.max, count:m.forage_count });
+              if (target.state.stock <= 0) {
+                const next = chooseFoodPatch(m, foodDef, foodState);
+                events.push({ type:'forage_depleted', monster_id:m.monster_id, patch_id:target.id,
+                  patch_name:target.def.name, resource:foodDef.resource, terrain:foodDef.terrain,
+                  next_patch_id:next?.id || null });
+                if (next) {
+                  m.target_food_patch_id = next.id;
+                  m.waypoint = { x:next.def.x, z:next.def.z };
+                } else {
+                  m.food_retry_tick = db.world.tick + 24;
+                  setMonsterState(m, 'roam');
+                }
+              }
+            } else if (target) {
+              m.target_food_patch_id = target.id;
+              m.waypoint = { x:target.def.x, z:target.def.z };
             } else {
-              events.push({ type:'forage_depleted', monster_id:m.monster_id, patch_id:food.patch || null,
-                patch_name:food.patch ? ECOLOGY_FOOD_PATCHES[food.patch].name : '未知食物带',
-                resource:food.resource, terrain:food.terrain });
+              const depletedId = m.target_food_patch_id;
+              m.target_food_patch_id = null;
+              if (depletedId) {
+                const depleted = ECOLOGY_FOOD_PATCHES[depletedId];
+                events.push({ type:'forage_depleted', monster_id:m.monster_id, patch_id:depletedId,
+                  patch_name:depleted?.name || '食物带', resource:foodDef?.resource || '野外食物',
+                  terrain:foodDef?.terrain || '栖息地', next_patch_id:null });
+              }
+              m.food_retry_tick = db.world.tick + 24;
+              setMonsterState(m, 'roam');
             }
           }
-          // 以角色、个体、世界刻和出生代数共同确定巡游点；不同角色的生态进度互不共用。
-          const a = hash01(`${c.id}|${m.monster_id}|${db.world.tick}|${m.defeated_count}|${Math.floor(m.x)}`) * Math.PI * 2;
-          const r = profile.min + hash01(`${m.monster_id}|wp|${Math.floor(m.z)}|${db.world.tick}|${m.defeated_count}`) * (profile.max - profile.min);
-          m.waypoint = { x: m.home_x + Math.sin(a) * r, z: m.home_z + Math.cos(a) * r };
-          if (monsterBlocked(m.waypoint.x, m.waypoint.z, def)) m.waypoint = { x:m.home_x, z:m.home_z };
-          setMonsterState(m, hash01(`${m.monster_id}|st|${db.world.tick}|${m.defeated_count}`) < profile.forage ? 'forage' : 'roam');
+          if (!m.waypoint) {
+            const a = hash01(`${c.id}|${m.monster_id}|${db.world.tick}|${m.defeated_count}|${Math.floor(m.x)}`) * Math.PI * 2;
+            const r = profile.min + hash01(`${m.monster_id}|wp|${Math.floor(m.z)}|${db.world.tick}|${m.defeated_count}`) * (profile.max - profile.min);
+            m.waypoint = { x:m.home_x + Math.sin(a) * r, z:m.home_z + Math.cos(a) * r };
+            if (monsterBlocked(m.waypoint.x, m.waypoint.z, def)) m.waypoint = { x:m.home_x, z:m.home_z };
+            if (m.current_state === 'roam') setMonsterState(m, hash01(`${m.monster_id}|st|${db.world.tick}|${m.defeated_count}`) < profile.forage ? 'forage' : 'roam');
+          }
         }
         const pace = m.current_state === 'forage' ? profile.speed * 0.72 : profile.speed;
         moveMonsterToward(m, m.waypoint.x, m.waypoint.z, def.movement_speed * pace, dt);
@@ -3110,8 +3164,11 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
     return { place_id:'site_shixi', safe_zone:SAFE_ZONE, night:isNightTick(), worldTick:db.world.tick,
       monsters: MONSTER_SPAWNS.map(sp => monsterView(c, e.monsters[sp.monster_id], playerPos)),
       foodPatches:Object.entries(ECOLOGY_FOOD_PATCHES).map(([id, def]) => ({
-        id, name:def.name, stock:food[id].stock, max:food[id].max
+        id, name:def.name, terrain:def.terrain, habitat:def.habitat, x:def.x, z:def.z,
+        stock:food[id].stock, max:food[id].max, regen:def.regen
       })),
+      foodWeather:AMBIENT_EVENTS.filter(e => ['rain_shixi','dry_wind'].includes(e.id) &&
+        ((db.world.tick + e.offset) % e.period) < e.duration).map(e => ({ id:e.id, name:e.name, effect:e.effect })),
       battle3d: e.battle3d ? battle3dView(c) : null,
       dropLog: e.dropLog.slice(-20), encounterLog: e.encounterLog.slice(-20) };
   }
