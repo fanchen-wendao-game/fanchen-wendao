@@ -1972,7 +1972,7 @@ async function battleAct(action) {
   // 仅在请求发出时触发动作；最终受击/死亡必须以服务端结算为准。
   if (['attack', 'skill', 'artifact'].includes(action)) {
     setCharacterAssetState(playerMesh, 'attack');
-    playerCombatPose = { type: 'attack', until: performance.now() + 520 };
+    playerCombatPose = { type: 'attack', started: performance.now(), until: performance.now() + 520 };
   }
   let r;
   try {
@@ -2154,7 +2154,7 @@ function loop(now){
   playerMesh.group.position.set(player.x,player.y,player.z);
   playerBlob.position.set(player.x,player.y+0.05,player.z);
   playerMesh.group.rotation.y=player.heading;
-  animateCharacter(playerMesh,player.speed,dt,now/1000,{turnRate,combatAction:playerCombatPose && performance.now() < playerCombatPose.until ? playerCombatPose.type : null});
+  animateCharacter(playerMesh,player.speed,dt,now/1000,{turnRate,combatAction:playerCombatPose && performance.now() < playerCombatPose.until ? playerCombatPose.type : null,combatProgress:playerCombatPose?.started ? Math.min(1,(performance.now()-playerCombatPose.started)/520) : 0});
   if (playerCombatPose && performance.now() >= playerCombatPose.until && playerCombatPose.type !== 'death') playerCombatPose = null;
   updateCharacterAssetAnimations(dt,playerMesh,player.speed,npcMeshes,talkingId);
   for(const p of npcMeshes){
