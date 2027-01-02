@@ -2292,7 +2292,7 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
     c.copper += delta;
     c.ledger.push({ tick: db.world.tick, item: '铜钱', delta, reason, balance: c.copper });
   }
-  function advance(c, ticks) { c.personalTick += ticks; db.world.tick += ticks; syncWorld(); }
+  function advance(c, ticks) { c.personalTick += ticks; db.world.tick += ticks; advanceWildlifePopulation(); syncWorld(); }
   // 供需价格模型（初始平衡待胡确认）：基准价 × 每日浮动 × 库存因子 × 需求因子 × 商队因子 × 世界事件，
   // 全服共享同一价格。库存越低价越高；买入推高需求、卖出压低需求，需求每日衰减。
   function priceFactors(item) {
@@ -3169,6 +3169,149 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
     }
     return w.ecologyFood;
   }
+  // 石溪村年度生态：每96个世界tick为一日，四季各24日。种群是全服共享统计，角色个体状态仍按角色隔离。
+  const ECOLOGY_SEASONS = [
+    { id:'spring', name:'春', regrowth:1.28, breeding:1.25, mortality:0.9 },
+    { id:'summer', name:'夏', regrowth:0.92, breeding:1.0, mortality:1.05 },
+    { id:'autumn', name:'秋', regrowth:1.08, breeding:0.95, mortality:0.95 },
+    { id:'winter', name:'冬', regrowth:0.62, breeding:0.55, mortality:1.45 }
+  ];
+  const ECOLOGY_POPULATION_RULES = {
+    species_xilin:{ initial:14, capacity:28, birthRate:0.035, mortality:0.004, patches:['food_creek','food_creek_south'] },
+    species_huimao:{ initial:20, capacity:34, birthRate:0.045, mortality:0.005, patches:['food_forest','food_forest_west'] },
+    species_qingjiao:{ initial:28, capacity:46, birthRate:0.05, mortality:0.004, patches:['food_slope','food_slope_east'] },
+    species_heimane:{ initial:22, capacity:36, birthRate:0.045, mortality:0.005, patches:['food_field','food_field_west'] },
+    species_kuangshi:{ initial:10, capacity:16, birthRate:0.025, mortality:0.006, patches:['food_mine','food_mine_north'] },
+    species_yehu:{ initial:7, capacity:12, birthRate:0.022, mortality:0.006, patches:['food_hill','food_hill_west'] }
+  };
+  function ecologySeason(day) { return ECOLOGY_SEASONS[Math.floor(Math.max(0,day)%96/24)]; }
+  function ecologyStableRoll(key) {
+    let h=2166136261;
+    for (let i=0;i<key.length;i++) { h^=key.charCodeAt(i); h=Math.imul(h,16777619); }
+    return (h>>>0)/4294967296;
+  }
+  function ensureEcologyPopulation() {
+    const w=db.world, day=Math.floor(w.tick/96);
+    w.ecologyPopulation ||= { version:1, lastProcessedDay:day, species:{}, events:[] };
+    const pop=w.ecologyPopulation;
+    pop.version=1; pop.species ||= {}; pop.events ||= [];
+    for (const [speciesId,rule] of Object.entries(ECOLOGY_POPULATION_RULES)) {
+      const p=pop.species[speciesId] ||= {
+        count:rule.initial, capacity:rule.capacity, births:0, deaths:0, hunted:0, migrants:0,
+        trend:0, habitatCounts:{}, lastEventDay:-1, migrationCooldownDay:-1
+      };
+      p.count=Number.isFinite(p.count)?Math.max(0,Math.min(rule.capacity,Math.floor(p.count))):rule.initial;
+      p.capacity=rule.capacity;
+      p.births=Number.isFinite(p.births)?Math.max(0,p.births):0;
+      p.deaths=Number.isFinite(p.deaths)?Math.max(0,p.deaths):0;
+      p.hunted=Number.isFinite(p.hunted)?Math.max(0,p.hunted):0;
+      p.migrants=Number.isFinite(p.migrants)?Math.max(0,p.migrants):0;
+      p.habitatCounts ||= {};
+      const allocated=Object.values(p.habitatCounts).reduce((a,n)=>a+(Number.isFinite(n)?Math.max(0,n):0),0);
+      if (!allocated) {
+        const each=Math.floor(p.count/rule.patches.length);
+        rule.patches.forEach((id,i)=>p.habitatCounts[id]=each+(i<p.count%rule.patches.length?1:0));
+      } else {
+        for (const id of rule.patches) p.habitatCounts[id]=Number.isFinite(p.habitatCounts[id])?Math.max(0,Math.floor(p.habitatCounts[id])):0;
+      }
+    }
+    return pop;
+  }
+  function pushEcologyPopulationEvent(pop, day, speciesId, type, count, detail) {
+    const def=MONSTER_SPECIES[speciesId];
+    const event={ id:`eco_${type}_${speciesId}_${day}`, day, tick:day*96,
+      species_id:speciesId, species_name:def?.monster_name||speciesId, type, count, detail };
+    if (!pop.events.some(e=>e.id===event.id)) pop.events.push(event);
+    pop.events=pop.events.slice(-40);
+    return event;
+  }
+  function advanceWildlifePopulation() {
+    const day=Math.floor(db.world.tick/96);
+    const pop=ensureEcologyPopulation();
+    if (day<=pop.lastProcessedDay) return [];
+    const food=ensureEcologyFood(), emitted=[];
+    const first=Math.max(pop.lastProcessedDay+1,day-365);
+    for (let d=first;d<=day;d++) {
+      const season=ecologySeason(d), weatherTick=d*96+48;
+      const rain=AMBIENT_EVENTS.some(e=>e.id==='rain_shixi'&&((weatherTick+e.offset)%e.period)<e.duration);
+      const dry=AMBIENT_EVENTS.some(e=>e.id==='dry_wind'&&((weatherTick+e.offset)%e.period)<e.duration);
+      // 食物带按季节与天气恢复；库存是世界共享资源，不会因某个角色离线而凭空重置。
+      for (const [id,def] of Object.entries(ECOLOGY_FOOD_PATCHES)) {
+        const patch=food[id];
+        const weatherFactor=rain?(def.rain?1.35:1.12):dry?(def.dry?0.52:0.88):1;
+        const recovered=def.regen*season.regrowth*weatherFactor;
+        patch.stock=Math.min(def.max,patch.stock+recovered);
+        patch.lastRegenTick=d*96;
+      }
+      const prey=pop.species.species_huimao?.count||0;
+      for (const [speciesId,rule] of Object.entries(ECOLOGY_POPULATION_RULES)) {
+        const p=pop.species[speciesId];
+        const stocks=rule.patches.map(id=>food[id]);
+        const foodRatio=stocks.reduce((a,x)=>a+x.stock,0)/Math.max(1,stocks.reduce((a,x)=>a+x.max,0));
+        const preyPressure=speciesId==='species_huimao'?(pop.species.species_yehu?.count||0)/Math.max(1,p.count):0;
+        const predatorStress=speciesId==='species_yehu'&&prey<4?0.025:0;
+        const climateBreeding=(season.breeding*(speciesId==='species_xilin'&&season.id==='winter'?0.7:1));
+        const expectedBirths=d%3===0&&foodRatio>0.32
+          ? p.count*rule.birthRate*climateBreeding*foodRatio*3 : 0;
+        let births=Math.floor(expectedBirths);
+        if (ecologyStableRoll(`birth:${speciesId}:${d}`)<expectedBirths-births) births++;
+        births=Math.min(births,Math.max(0,rule.capacity-p.count));
+        const starvation=foodRatio<0.12?0.028:foodRatio<0.25?0.012:0;
+        const predation=speciesId==='species_huimao'?Math.min(0.025,preyPressure*0.012):0;
+        const expectedDeaths=p.count*(rule.mortality*season.mortality+starvation+predation+predatorStress);
+        let deaths=Math.floor(expectedDeaths);
+        if (ecologyStableRoll(`death:${speciesId}:${d}`)<expectedDeaths-deaths) deaths++;
+        deaths=Math.min(deaths,Math.max(0,p.count+births));
+        const before=p.count;
+        p.count=Math.max(0,Math.min(rule.capacity,p.count+births-deaths));
+        p.births+=births; p.deaths+=deaths; p.trend=p.count-before;
+        if (births) emitted.push(pushEcologyPopulationEvent(pop,d,speciesId,'birth',births,`季节：${season.name}；食物充足，种群自然繁衍`));
+        if (deaths) emitted.push(pushEcologyPopulationEvent(pop,d,speciesId,'mortality',deaths,
+          starvation?'食物带长期枯竭，出现额外自然死亡':predation?'捕食压力使幼弱个体更难存活':'自然寿命与季节环境影响'));
+        // 资源差异明显时，种群分布缓慢向补给更充足的栖息地转移，不凭空增加总数量。
+        if (d-p.migrationCooldownDay>=3&&stocks.length>1) {
+          const ranked=stocks.map(x=>({id:Object.keys(ECOLOGY_FOOD_PATCHES).find(k=>food[k]===x),ratio:x.stock/Math.max(1,x.max)})).sort((a,b)=>a.ratio-b.ratio);
+          const from=ranked[0],to=ranked[ranked.length-1];
+          if (from.id&&to.id&&to.ratio-from.ratio>=0.28&&(p.habitatCounts[from.id]||0)>0&&p.count>2) {
+            const moved=Math.min(p.habitatCounts[from.id],Math.max(1,Math.floor(p.count*0.025)));
+            p.habitatCounts[from.id]-=moved; p.habitatCounts[to.id]=(p.habitatCounts[to.id]||0)+moved;
+            p.migrants+=moved; p.migrationCooldownDay=d;
+            emitted.push(pushEcologyPopulationEvent(pop,d,speciesId,'migration',moved,`补给差异：${from.id} → ${to.id}`));
+          }
+        }
+        // 分布统计与实际总数保持一致；自然繁殖/死亡按现有栖息地比例分摊。
+        const habitatTotal=Object.values(p.habitatCounts).reduce((a,n)=>a+n,0);
+        if (habitatTotal!==p.count) {
+          let delta=p.count-habitatTotal;
+          const home=rule.patches.slice().sort((a,b)=>(food[b].stock/food[b].max)-(food[a].stock/food[a].max))[0];
+          p.habitatCounts[home]=Math.max(0,(p.habitatCounts[home]||0)+delta);
+        }
+        // 种群彻底消失后，仅在栖息地恢复且季节适宜时才有小概率自然回归。
+        if (p.count===0&&foodRatio>0.78&&season.id!=='winter'&&ecologyStableRoll(`return:${speciesId}:${d}`)<0.035) {
+          p.count=1; p.habitatCounts[rule.patches[0]]=1;
+          emitted.push(pushEcologyPopulationEvent(pop,d,speciesId,'recolonize',1,'栖息地恢复后出现新的野生个体'));
+        }
+      }
+    }
+    pop.lastProcessedDay=day;
+    pop.currentSeason=ecologySeason(day).id;
+    return emitted;
+  }
+  function wildlifePopulationView() {
+    const pop=ensureEcologyPopulation(), day=Math.floor(db.world.tick/96), season=ecologySeason(day);
+    return { day, year:Math.floor(day/96)+1, season:season.id, season_name:season.name,
+      populations:Object.entries(ECOLOGY_POPULATION_RULES).map(([species_id,rule])=>{
+        const p=pop.species[species_id];
+        return { species_id, species_name:MONSTER_SPECIES[species_id].monster_name,
+          count:p.count, capacity:p.capacity, births:p.births, deaths:p.deaths,
+          hunted:p.hunted, migrants:p.migrants, trend:p.trend,
+          habitats:rule.patches.map(id=>({id,count:p.habitatCounts[id]||0,food_stock:foodStockForHabitat(id)})) };
+      }), recentEvents:pop.events.slice(-12) };
+  }
+  function foodStockForHabitat(id) {
+    const patch=ensureEcologyFood()[id], def=ECOLOGY_FOOD_PATCHES[id];
+    return { stock:Math.round(patch.stock*10)/10, max:def.max, ratio:+(patch.stock/def.max).toFixed(2) };
+  }
   function chooseFoodPatch(m, foodDef, foodState) {
     const species = MONSTER_SPECIES[m.species_id];
     return (foodDef?.patches || []).map(id => {
@@ -3656,6 +3799,7 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
     const e = ensureEcology(c);
     const food = ensureEcologyFood();
     return { place_id:'site_shixi', safe_zone:SAFE_ZONE, night:isNightTick(), worldTick:db.world.tick,
+      population:wildlifePopulationView(),
       monsters: MONSTER_SPAWNS.map(sp => monsterView(c, e.monsters[sp.monster_id], playerPos)),
       foodPatches:Object.entries(ECOLOGY_FOOD_PATCHES).map(([id, def]) => ({
         id, name:def.name, terrain:def.terrain, habitat:def.habitat, x:def.x, z:def.z,
