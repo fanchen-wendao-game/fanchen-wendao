@@ -1583,6 +1583,13 @@ test("wildlife hunger causes food-seeking and deterministic natural injury/death
   assert.ok(snapshot.state.world.npcMemory.person_shen_yanshu.some(memory=>
     memory.characterId===id&&memory.eventId===sharedPredation.id&&memory.source==="witness"),
     "the nearby NPC must remember the shared predation as a direct witness, scoped to this character");
+  await call("POST","/action",{characterId:id,action:"rest",ticks:12,requestId:"wildlife-rumor-spread"},login.body.token);
+  await handler({method:"GET",pathname:"/ecology",
+    headers:{"x-forwarded-for":"127.0.0.1",authorization:`Bearer ${login.body.token}`},
+    query:new URLSearchParams({characterId:id})});
+  assert.ok(snapshot.state.world.npcMemory.person_a_he.some(memory=>
+    memory.characterId===id&&memory.eventId===sharedPredation.id&&memory.source==="hearsay"&&memory.heardFrom==="person_shen_yanshu"),
+    "after the delay, a nearby NPC must receive the event as hearsay without upgrading it to direct witness knowledge");
   assert.ok(populationAfter.day >= populationBefore.day + 3, "world-time advancement must process every elapsed ecology day");
   const agedWildlife = populationAfter.individuals.find(item => item.id === trackedWildlifeId);
   assert.ok(agedWildlife && agedWildlife.age_days >= trackedWildlifeAge + 3,
