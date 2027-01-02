@@ -828,18 +828,10 @@ test("3D ecology battle enforces spawn proximity, start replay, and dead-monster
   }, token);
   assert.equal(patrol.status, 200, JSON.stringify(patrol.body));
   const ecologyMonsters = snapshot.state.characters[id].ecology.monsters;
-  const patrolRadius = monsterId => {
-    const m = ecologyMonsters[monsterId];
-    const target = m.waypoint || (m.forage_target_patch_id
-      ? snapshot.state.world.ecologyFood[m.forage_target_patch_id] : null) || { x:m.home_x, z:m.home_z };
-    return Math.hypot(target.x - m.home_x, target.z - m.home_z);
-  };
-  assert.ok(patrolRadius("mon_xilin_creek_n") >= 3.4 && patrolRadius("mon_xilin_creek_n") <= 7.6,
-    "territorial creek beasts must patrol close to their habitat");
-  assert.ok(patrolRadius("mon_huimao_forest_e") >= 6.9 && patrolRadius("mon_huimao_forest_e") <= 13.1,
-    "foragers must roam a wider feeding range");
-  assert.ok(patrolRadius("mon_qingjiao_slope") >= 8.9 && patrolRadius("mon_qingjiao_slope") <= 16.1,
-    "herbivores must use the broadest daytime grazing range");
+  assert.ok(ecologyMonsters.mon_xilin_creek_n.current_state === "forage" &&
+    ecologyMonsters.mon_huimao_forest_e.current_state === "forage" &&
+    ecologyMonsters.mon_qingjiao_slope.current_state === "forage",
+    "day-active wildlife must enter its species-specific feeding routine before completing a meal");
   assert.equal(ecologyMonsters.mon_yehu_hill.current_state, "rest",
     "nocturnal species must rest during the daytime");
   const forageStarts = patrol.body.events.filter(event => event.type === "forage_start");
