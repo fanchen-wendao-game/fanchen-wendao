@@ -331,8 +331,8 @@ test("same childhood requestId replays a safe snapshot without repeating relatio
   assert.equal(snapshot.state.characters[characterId].personalTick, sectTick);
 
   // 寄售上架与NPC回收重复提交不能重复扣库存或发铜钱。
-  cState.inventory["青草"] = 5;
-  cState.copper = 50000;
+  snapshot.state.characters[characterId].inventory["青草"] = 5;
+  snapshot.state.characters[characterId].copper = 50000;
   const consignBody = { characterId, op: "consign", item: "青草", qty: 2, price: 10, requestId: "same-consign" };
   const consignFirst = await call("POST", "/market", consignBody, token);
   assert.equal(consignFirst.status, 200, JSON.stringify(consignFirst.body));
