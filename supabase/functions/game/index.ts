@@ -3304,6 +3304,7 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
                 feedingStock.stock = Math.max(0, feedingStock.stock - 1);
                 m.forage_count += 1; m.last_forage_tick = db.world.tick;
                 m.last_forage_resource = feedingDef.resource;
+                m.food_retry_tick = db.world.tick + 6; // 进食后消化/休整，避免连续数秒反复吞食同一资源点。
                 m.forage_target_patch_id = null; m.forage_progress = 0;
                 m.target_food_patch_id = null; m.food_path = []; m.waypoint = null;
                 events.push({ type:'forage', monster_id:m.monster_id, resource:feedingDef.resource,
