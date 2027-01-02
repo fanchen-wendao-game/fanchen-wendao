@@ -253,9 +253,17 @@ test("same childhood requestId replays a safe snapshot without repeating relatio
   const login = await call("POST", "/login", { username: "childhood-idem-test", password: "test-password-123" });
   assert.equal(login.status, 200);
   const token = login.body.token;
-  const created = await call("POST", "/character", { name: "童年幂等测试", origin: "origin_mountain_orphan" }, token);
+  const createBody = { name: "童年幂等测试", origin: "origin_mountain_orphan", requestId: "same-character-create" };
+  const created = await call("POST", "/character", createBody, token);
   assert.equal(created.status, 201);
   const characterId = created.body.character.id;
+  const characterCountAfterCreate = Object.values(snapshot.state.characters).filter(c => c.account === "childhood-idem-test").length;
+  const createReplay = await call("POST", "/character", createBody, token);
+  assert.equal(createReplay.status, 200);
+  assert.equal(createReplay.body.duplicate, true);
+  assert.equal(createReplay.body.character.id, characterId);
+  assert.equal(Object.values(snapshot.state.characters).filter(c => c.account === "childhood-idem-test").length,
+    characterCountAfterCreate, "retrying character creation must not create a second character");
 
   const first = await call("POST", "/childhood", { characterId, option: 0, requestId: "same-childhood-choice" }, token);
   assert.equal(first.status, 200, JSON.stringify(first.body));
