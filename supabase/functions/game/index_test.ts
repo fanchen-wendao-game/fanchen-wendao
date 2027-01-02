@@ -1570,11 +1570,19 @@ test("wildlife hunger causes food-seeking and deterministic natural injury/death
     characterId: id, action: "rest", ticks: 288, requestId: "wildlife-population-three-days"
   }, login.body.token);
   assert.equal(rest.status, 200, JSON.stringify(rest.body));
+  const sharedPredation=snapshot.state.world.ecologyPopulation.events.find(event=>event.type==="predation"&&event.prey_id===preyId);
+  assert.ok(sharedPredation,"shared predation event must exist before NPC witness processing");
+  sharedPredation.x=-14;sharedPredation.z=1.5; // 沈砚叔的固定目击位置
   const afterRest = await handler({ method:"GET", pathname:"/ecology",
     headers:{ "x-forwarded-for":"127.0.0.1", authorization:`Bearer ${login.body.token}` },
     query:new URLSearchParams({ characterId:id }) });
   assert.equal(afterRest.status, 200, JSON.stringify(afterRest.body));
   const populationAfter = afterRest.body.ecology.population;
+  assert.ok(snapshot.state.characters[id].story.facts.some(fact=>fact.fact_id===`fact_${sharedPredation.id}`),
+    "a shared wildlife event witnessed by an NPC must enter this character's fact ledger");
+  assert.ok(snapshot.state.world.npcMemory.person_shen_yanshu.some(memory=>
+    memory.characterId===id&&memory.eventId===sharedPredation.id&&memory.source==="witness"),
+    "the nearby NPC must remember the shared predation as a direct witness, scoped to this character");
   assert.ok(populationAfter.day >= populationBefore.day + 3, "world-time advancement must process every elapsed ecology day");
   const agedWildlife = populationAfter.individuals.find(item => item.id === trackedWildlifeId);
   assert.ok(agedWildlife && agedWildlife.age_days >= trackedWildlifeAge + 3,
