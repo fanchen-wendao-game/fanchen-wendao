@@ -3302,6 +3302,8 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
   }
   function validateEcologyDefs() {
     const errs = [];
+    const forbiddenDropKeys = new Set(['pity','pity_count','pity_counter','guaranteed_after',
+      'cumulative_chance','cumulative_probability','drop_guarantee','保底次数','累计概率']);
     for (const sp of MONSTER_SPAWNS) {
       const def = MONSTER_SPECIES[sp.species_id];
       if (!def) { errs.push(`${sp.monster_id} 物种不存在`); continue; }
@@ -3310,12 +3312,36 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
         'flee_conditions','reward_table','drop_table','respawn_rule'])
         if (def[f] === undefined) errs.push(`${sp.species_id} 缺字段 ${f}`);
       if (inSafeZone(sp.x, sp.z)) errs.push(`${sp.monster_id} 出生点在安全区`);
-      for (const d of def.drop_table)
-        if (!d.drop_id || !d.item_id || !(d.drop_probability > 0) || d.independent_roll !== true)
-          errs.push(`${sp.species_id} 掉落定义不完整`);
+      if (!Array.isArray(def.drop_table)) {
+        errs.push(`${sp.species_id} drop_table 必须为数组`);
+        continue;
+      }
+      const dropIds = new Set();
+      for (const d of def.drop_table) {
+        const validProbability = Number.isFinite(d.drop_probability) &&
+          d.drop_probability > 0 && d.drop_probability <= 1;
+        const range = d.quantity_range;
+        const validRange = Array.isArray(range) && range.length === 2 &&
+          Number.isInteger(range[0]) && Number.isInteger(range[1]) &&
+          range[0] >= 1 && range[1] >= range[0];
+        if (!d.drop_id || !d.item_id || !validProbability || !validRange ||
+            d.condition !== 'victory' || d.independent_roll !== true || d.ownership_rule !== 'killer')
+          errs.push(`${sp.species_id} 掉落定义不完整或非法`);
+        if (d.drop_id && dropIds.has(d.drop_id)) errs.push(`${sp.species_id} drop_id 重复: ${d.drop_id}`);
+        if (d.drop_id) dropIds.add(d.drop_id);
+        const scanForbidden = (value, path = 'drop') => {
+          if (!value || typeof value !== 'object') return;
+          for (const [key, child] of Object.entries(value)) {
+            if (forbiddenDropKeys.has(key) || /pity|guarantee|cumulative|保底|累计概率/i.test(key))
+              errs.push(`${sp.species_id} 掉落配置禁止累计保底字段: ${path}.${key}`);
+            if (child && typeof child === 'object') scanForbidden(child, `${path}.${key}`);
+          }
+        };
+        scanForbidden(d);
+      }
     }
     if (new Set(MONSTER_SPAWNS.map(m => m.monster_id)).size !== MONSTER_SPAWNS.length) errs.push('monster_id 重复');
-    return errs;
+    return [...new Set(errs)];
   }
 
   // ---------- 路由 ----------
