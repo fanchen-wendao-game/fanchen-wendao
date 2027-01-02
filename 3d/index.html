@@ -174,14 +174,31 @@ html,body{margin:0;width:100%;height:100%;min-height:100dvh;overflow:hidden;back
 <script src="./config.js" onerror="void 0"></script>
 <script type="importmap">{"imports":{"three":"./vendor/three.module.js"}}</script>
 <script>
-window.addEventListener('error',event=>{
-  if(event.target&&event.target.tagName==='SCRIPT'&&event.target.type==='module'){
-    const panel=document.createElement('div');panel.id='graphicsBootError';
-    panel.innerHTML='<strong>游戏模块加载失败</strong><p>3D客户端脚本未能完整加载。请刷新页面；若仍失败，请使用最新版Chrome打开游戏。</p><button type="button">重新加载</button>';
+function showBootDiagnostic(title,detail){
+  let panel=document.getElementById('graphicsBootError');
+  if(!panel){
+    panel=document.createElement('div');panel.id='graphicsBootError';
+    panel.innerHTML='<strong class="boot-title"></strong><p class="boot-detail"></p><button type="button">重新加载</button>';
     panel.querySelector('button').addEventListener('click',()=>location.reload());
     document.body.appendChild(panel);
   }
+  panel.querySelector('.boot-title').textContent=title;
+  panel.querySelector('.boot-detail').textContent=detail;
+}
+window.addEventListener('error',event=>{
+  if(event.target&&event.target.tagName==='SCRIPT'&&event.target.type==='module'){
+    showBootDiagnostic('游戏模块加载失败','3D客户端模块请求失败：'+(event.target.src||'未知模块')+'。请稍后重新加载。');
+    return;
+  }
+  if(event.error||event.message){
+    const error=event.error;
+    showBootDiagnostic('3D场景运行异常',String(event.message||error?.message||'未知运行时异常')+(error?.stack?'\n'+error.stack:''));
+  }
 },true);
+window.addEventListener('unhandledrejection',event=>{
+  const reason=event.reason;
+  showBootDiagnostic('游戏初始化任务失败',String(reason?.stack||reason?.message||reason||'未处理的异步异常'));
+});
 </script>
 <script type="module" src="./main.js?v=20270103-npc-dynamics"></script>
 </body></html>
