@@ -3359,7 +3359,8 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
       for(const hunter of hunters) {
         hunter.satiety=Number.isFinite(hunter.satiety)?Math.max(0,Math.min(100,hunter.satiety-11)):89;
         hunter.hunger_days=Math.max(0,Math.floor(hunter.hunger_days||0)+1);
-        if(day-(hunter.last_predation_day??-999)<Math.max(1,Math.ceil((profile.cooldown_ticks||48)/96))) continue;
+        // 世界生态按日结算，半日以下冷却向上取整为至少两个日结算周期，避免离线补算时连续捕杀。
+        if(day-(hunter.last_predation_day??-999)<Math.max(2,Math.ceil((profile.cooldown_ticks||48)/96))) continue;
         if(hunter.satiety>profile.hunger_threshold) continue;
         let candidates=[];
         for(const preySpecies of profile.prey_species||[]) {
@@ -3424,7 +3425,7 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
     return emitted;
   }
   function advanceWildlifeScavenging(day) {
-    const registry=ensureWildlifeIndividuals(), badgers=registry.bySpecies.species_huimao||[];
+    const registry=ensureWildlifeIndividuals(), badgers=registry.bySpecies.species_huimao||[],pop=ensureEcologyPopulation();
     for(const corpse of db.world.ecologyCarcasses||[]) {
       if(corpse.scavenged||corpse.state==='decayed'||day-Math.floor(corpse.created_tick/96)<1) continue;
       const patch=ECOLOGY_FOOD_PATCHES[corpse.habitat_id];if(!patch) continue;
@@ -3436,6 +3437,10 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
       corpse.scavenged=true;corpse.scavenged_by=scavenger.id;corpse.scavenged_day=day;
       corpse.state='scavenged';scavenger.scavenged_carrion=(scavenger.scavenged_carrion||0)+1;
       scavenger.satiety=Math.min(100,(scavenger.satiety||70)+12);
+      pop.events.push({id:`eco_scavenge_${corpse.id}_${day}`,day,tick:day*96,type:'scavenging',
+        species_id:'species_huimao',species_name:MONSTER_SPECIES.species_huimao.monster_name,
+        scavenger_id:scavenger.id,corpse_id:corpse.id,detail:'灰毛林獾取食遗骸，尸体进入残骸阶段'});
+      pop.events=pop.events.slice(-40);
     }
   }
   function advanceWildlifePopulation() {
