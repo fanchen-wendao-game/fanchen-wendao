@@ -1949,13 +1949,18 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
     for (const [id, def] of Object.entries(ECOLOGY_FOOD_PATCHES)) {
       const patch = food[id], steps = Math.floor((w.tick - patch.lastRegenTick) / 24);
       if (steps > 0) {
-        let gained = 0;
-        for (let step = 1; step <= steps; step++) {
+        const regenAt = step => {
           const regenTick = patch.lastRegenTick + step * 24;
           const rain = AMBIENT_EVENTS.some(e => e.id === 'rain_shixi' && ((regenTick + e.offset) % e.period) < e.duration);
           const dry = AMBIENT_EVENTS.some(e => e.id === 'dry_wind' && ((regenTick + e.offset) % e.period) < e.duration);
-          gained += Math.max(0, def.regen + (rain ? (def.rain || 0) : 0) - (dry ? (def.dry || 0) : 0));
-        }
+          return Math.max(0, def.regen + (rain ? (def.rain || 0) : 0) - (dry ? (def.dry || 0) : 0));
+        };
+        // 两种天气周期的最小公倍数为3840世界tick，即160个补给周期；离线数年也只需最多160次天气计算。
+        const fullCycles = Math.floor(steps / 160), remainder = steps % 160;
+        let cycleGain = 0, tailGain = 0;
+        if (fullCycles > 0) for (let step = 1; step <= 160; step++) cycleGain += regenAt(step);
+        for (let step = 1; step <= remainder; step++) tailGain += regenAt(step);
+        const gained = fullCycles * cycleGain + tailGain;
         patch.stock = Math.min(patch.max, patch.stock + gained);
         patch.lastRegenTick += steps * 24;
       }
