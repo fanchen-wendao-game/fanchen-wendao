@@ -4509,7 +4509,7 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
     'GET /ecology/meta': async (ctx) => { // 公开层：分布与状态机，不含属性/掉率
       send(ctx, 200, { ok:true, defErrors:validateEcologyDefs(), states:MONSTER_STATES,
         transitions:MONSTER_TRANSITIONS, safe_zone:SAFE_ZONE,
-        spawns:MONSTER_SPAWNS.map(sp => ({ monster_id:sp.monster_id, habitat_id:sp.habitat_id, x:sp.x, z:sp.z,
+        spawns:MONSTER_SPAWNS.map(sp => ({ monster_id:sp.monster_id, species_id:sp.species_id, habitat_id:sp.habitat_id, x:sp.x, z:sp.z,
           sign_text:MONSTER_SPECIES[sp.species_id].sign_text, visual:MONSTER_SPECIES[sp.species_id].visual })),
         note:'物种属性/技能/掉落须观察辨识后由 /ecology 返回；临时程序化模型非正式资产' });
     },
