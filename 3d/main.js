@@ -1983,7 +1983,8 @@ async function ecologyTick(now) {
         else if (ev.type === 'forage') {
           const name = monsterMeshes.get(ev.monster_id)?.data?.monster_name || '妖兽';
           showToast(name + '正在' + (ev.terrain || '栖息地') + '觅食：' + ev.resource +
-            (Number.isFinite(ev.patch_stock) ? '（食物余量 ' + ev.patch_stock + '/' + ev.patch_max + '）' : ''));
+            (Number.isFinite(ev.patch_stock) ? '（食物余量 ' + ev.patch_stock + '/' + ev.patch_max + '）' : '') +
+            (ev.weather_hint ? '；' + ev.weather_hint : ''));
         }
         else if (ev.type === 'forage_depleted') {
           const name = monsterMeshes.get(ev.monster_id)?.data?.monster_name || '妖兽';
