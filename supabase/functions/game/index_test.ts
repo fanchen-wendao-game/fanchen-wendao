@@ -507,3 +507,109 @@ test("nine-realm progression enforces breakthrough gates and round-safe tribulat
   assert.equal(confirmed.status, 200, JSON.stringify(confirmed.body));
   assert.equal(confirmed.body.tribulation.targetRealm, "化相");
 });
+
+
+test("grid battle validates turn order, replays actions once, and isolates character ownership", async () => {
+  let snapshot = null;
+  const mirrors = new Map();
+  const fetchImpl = async (input, init = {}) => {
+    const url = new URL(String(input));
+    const table = url.pathname.split("/").pop();
+    const method = init.method || "GET";
+    const payload = init.body ? JSON.parse(String(init.body)) : null;
+    if (table === "game_state" && method === "GET")
+      return new Response(JSON.stringify(snapshot ? [snapshot] : []), { status: 200 });
+    if (table === "game_state" && method === "POST") {
+      if (snapshot) return new Response("duplicate key", { status: 409 });
+      snapshot = payload[0];
+      return new Response(JSON.stringify([snapshot]), { status: 201 });
+    }
+    if (table === "game_state" && method === "PATCH") {
+      if (!snapshot) return new Response("[]", { status: 200 });
+      const params = new URLSearchParams(url.search);
+      const version = Number(params.get("state->>_version")?.replace("eq.", ""));
+      const tick = Number(params.get("world_tick")?.replace("eq.", ""));
+      const pending = params.get("state->>mirror_pending") === "eq.true" ||
+        params.get("state->>_mirror_pending") === "eq.true";
+      if (snapshot.world_tick !== tick || snapshot.state._version !== version ||
+          (pending && snapshot.state._mirror_pending !== true)) return new Response("[]", { status: 200 });
+      snapshot = { ...snapshot, ...(payload.world_tick !== undefined ? { world_tick: payload.world_tick } : {}), state: payload.state };
+      return new Response(JSON.stringify([snapshot]), { status: 200 });
+    }
+    if (["world_state", "market_items", "accounts", "characters"].includes(table) && method === "POST") {
+      mirrors.set(table, payload || []);
+      return new Response("", { status: 201 });
+    }
+    return new Response("unexpected mock request", { status: 500 });
+  };
+  const handler = createEdgeHandler({
+    env: { SUPABASE_URL: "https://mock.supabase.co", SUPABASE_SERVICE_ROLE_KEY: "service_role_test" },
+    fetchImpl, rateLimit: { generalPerMinute: 1000, authPerMinute: 1000 },
+  });
+  const call = (method, pathname, body = {}, token = null) => handler({
+    method, pathname,
+    headers: { "x-forwarded-for": "127.0.0.1", ...(token ? { authorization: `Bearer ${token}` } : {}) },
+    body,
+  });
+  const reg = await call("POST", "/register", { username: "battle-flow-test", password: "test-password-123" });
+  assert.equal(reg.status, 201);
+  const login = await call("POST", "/login", { username: "battle-flow-test", password: "test-password-123" });
+  assert.equal(login.status, 200);
+  const token = login.body.token;
+  const created = await call("POST", "/character", {
+    name: "战斗验收角色", origin: "origin_mountain_orphan", requestId: "battle-character"
+  }, token);
+  assert.equal(created.status, 201);
+  const id = created.body.character.id;
+  for (let step = 0; step < 3; step++) {
+    const choice = await call("POST", "/childhood", { characterId: id, option: 0, requestId: `battle-childhood-${step}` }, token);
+    assert.equal(choice.status, 200, JSON.stringify(choice.body));
+  }
+  const c = snapshot.state.characters[id];
+  c.location = "石溪村";
+  c.unlockedRealm = 1;
+  c.cultivation = 100;
+  c.injuredUntil = 0;
+
+  const startBody = { characterId: id, op: "start", tier: "normal", requestId: "battle-start-once" };
+  const started = await call("POST", "/battle", startBody, token);
+  assert.equal(started.status, 200, JSON.stringify(started.body));
+  assert.ok(started.body.battle);
+  const startedReplay = await call("POST", "/battle", startBody, token);
+  assert.equal(startedReplay.status, 200);
+  assert.equal(startedReplay.body.duplicate, true);
+  assert.equal(snapshot.state.characters[id].battle.turn, 1, "replayed start must not create or advance a second battle");
+
+  const battle = snapshot.state.characters[id].battle;
+  const initialHp = battle.player.hp;
+  const wrongTurn = await call("POST", "/battle", {
+    characterId: id, op: "act", action: "defend", turn: 2, requestId: "battle-wrong-turn"
+  }, token);
+  assert.equal(wrongTurn.status, 409);
+  assert.equal(snapshot.state.characters[id].battle.turn, 1, "wrong turn must not consume an exchange");
+
+  const actionBody = {
+    characterId: id, op: "act", action: "defend", turn: 1, requestId: "battle-defend-once"
+  };
+  const actionFirst = await call("POST", "/battle", actionBody, token);
+  assert.equal(actionFirst.status, 200, JSON.stringify(actionFirst.body));
+  const afterAction = structuredClone(snapshot.state.characters[id].battle);
+  const afterTick = snapshot.state.characters[id].personalTick;
+  const replay = await call("POST", "/battle", actionBody, token);
+  assert.equal(replay.status, 200);
+  assert.equal(replay.body.duplicate, true);
+  assert.deepEqual(snapshot.state.characters[id].battle, afterAction,
+    "replayed battle action must not execute a second exchange");
+  assert.equal(snapshot.state.characters[id].personalTick, afterTick,
+    "replayed battle action must not advance personal time twice");
+  assert.ok(afterAction.turn === 2 || afterAction.outcome, "one accepted action advances exactly one turn or ends battle");
+  assert.ok(snapshot.state.characters[id].battle.player.hp <= initialHp);
+
+  const otherReg = await call("POST", "/register", { username: "battle-other-test", password: "test-password-123" });
+  assert.equal(otherReg.status, 201);
+  const otherLogin = await call("POST", "/login", { username: "battle-other-test", password: "test-password-123" });
+  assert.equal(otherLogin.status, 200);
+  const crossAccount = await call("POST", "/battle", actionBody, otherLogin.body.token);
+  assert.equal(crossAccount.status, 403, "another account must not inspect or replay a character battle");
+  assert.notEqual(crossAccount.body?.duplicate, true);
+});
