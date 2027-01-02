@@ -3150,8 +3150,11 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
     // NPC目击：战斗地点25米内NPC才知道；未目击者知识不增加
     const witnesses = Object.entries(NPC_POS_3D)
       .filter(([, p]) => Math.hypot(p.x - playerPos.x, p.z - playerPos.z) <= 25).map(([pid]) => pid);
+    const battleFact = `玩家${c.name}与${def.monster_name}交战，结果：${({ victory:'击败妖兽', defeat:'不敌受伤', retreated:'成功撤退', beast_fled:'妖兽逃离', draw:'双方暂时退开' })[outcome] || outcome}。`;
     recordFact(c, `fact_beast_${m.monster_id}_${outcome}_${db.world.tick}`,
-      `玩家与${def.monster_name}交战结果：${outcome}`, witnesses);
+      battleFact, witnesses);
+    // 目击者获得角色专属共同记忆；未在场 NPC 不写入记忆，也不跨角色共享。
+    for (const pid of witnesses) remember(pid, c, battleFact);
     if (outcome === 'victory' && witnesses.includes('person_a_he'))
       applyStoryEffects(c, { relationship:{ person_id:'person_a_he', closeness:3, trust:3 } }, '目击驱兽');
     s.eventLedger.push({ event_id:'beast_battle', monster_id:m.monster_id, outcome, tick:db.world.tick,
