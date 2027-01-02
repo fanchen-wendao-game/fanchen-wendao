@@ -649,6 +649,8 @@ test("monster ecology metadata rejects invalid drop tables and cumulative pity r
   assert.equal(response.status, 200, JSON.stringify(response.body));
   assert.deepEqual(response.body.defErrors, [], "all shipped monster drop tables must pass strict independent-roll validation");
   assert.ok(response.body.spawns.length >= 6, "metadata should expose the configured spawn set");
+  assert.ok(response.body.spawns.every(spawn => typeof spawn.species_id === "string" && spawn.species_id.length > 0),
+    "each spawn must expose its species identity so the 3D client can render the correct population-backed visual");
 });
 
 test("3D ecology battle enforces spawn proximity, start replay, and dead-monster lockout", async () => {
