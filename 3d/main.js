@@ -721,7 +721,8 @@ for(const b of SCENE.buildings){
       const basket=new THREE.Mesh(new THREE.CylinderGeometry(0.28,0.20,0.48,12),mat(0xa9895a));
       basket.position.set(sideX*(b.w/2+0.8+k*0.48),0.48,front+0.2);g.add(basket);
       for(let n=0;n<4;n++){
-        const produce=sph(0.09,yardGreen,sideX*(b.w/2+0.8+k*0.48)+(n-1.5)*0.09,0.78,front+0.2);
+        const produce=new THREE.Mesh(new THREE.SphereGeometry(0.09,8,6),yardGreen);
+        produce.position.set(sideX*(b.w/2+0.8+k*0.48)+(n-1.5)*0.09,0.78,front+0.2);
         produce.scale.set(1,0.7,0.8);g.add(produce);
       }
     }
