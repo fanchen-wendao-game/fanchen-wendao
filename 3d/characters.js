@@ -241,4 +241,24 @@ export function animateCharacter(c,speed,dt,t,opts={}){
   j.neck.rotation.y+=(THREE.MathUtils.clamp(look+idleLook*idleWeight,-0.9,0.9)-j.neck.rotation.y)*Math.min(1,dt*5);
   const neckX=moving&&run?0.08:Math.sin(t*0.9)*0.03+(style==='scholar'?-0.025:0);
   j.neck.rotation.x+=(neckX-j.neck.rotation.x)*Math.min(1,dt*5);
+  // 战斗姿态叠加在基础待机/移动动画之上；只负责视觉表现。
+  const combat = opts.combatAction;
+  if (combat === 'attack') {
+    const swing = Math.sin(Math.min(1, (opts.combatProgress ?? 0.5)) * Math.PI);
+    lerpAxis(j.shoulderR,'x',-1.35,22);
+    lerpAxis(j.shoulderR,'z',-0.48,22);
+    lerpAxis(j.elbowR,'x',-0.95,22);
+    lerpAxis(j.spine,'x',(c.spec.hunch||0)-0.16,18);
+    lerpAxis(j.spine,'y',-0.12*swing,18);
+  } else if (combat === 'hit') {
+    lerpAxis(j.spine,'x',(c.spec.hunch||0)+0.34,16);
+    lerpAxis(j.shoulderL,'x',0.62,16);
+    lerpAxis(j.shoulderR,'x',0.48,16);
+    lerpAxis(j.neck,'x',-0.18,16);
+  } else if (combat === 'death') {
+    lerpAxis(j.spine,'x',0.72,5);
+    lerpAxis(j.shoulderL,'x',0.9,5);
+    lerpAxis(j.shoulderR,'x',0.9,5);
+    lerpAxis(j.neck,'x',0.38,5);
+  }
 }
