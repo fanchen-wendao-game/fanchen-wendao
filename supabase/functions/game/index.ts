@@ -2078,11 +2078,41 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
     return { ...base, location: npc.home, activity: phase >= 72 ? '休息闲谈' : (acts[npc.role] || '劳作'),
       agenda: phase >= 72 ? '休息闲谈，整理一日见闻' : `目标驱动：${acts[npc.role] || '劳作'}，推进「${npc.goal}」` };
   }
-  function remember(npcInput, c, text) {
+  function remember(npcInput, c, text, provenance = null) {
     ensureWorld();
     const pid = npcIdOf(npcInput); if (!pid) return;
-    (db.world.npcMemory[pid] ||= []).push({ characterId: c.id, characterName: c.name, person_id: pid, text, tick: db.world.tick });
+    const source = provenance?.source || 'shared';
+    const entry = { characterId:c.id, characterName:c.name, person_id:pid, text, tick:db.world.tick,
+      source, confidence:Number.isFinite(provenance?.confidence)?Math.max(0,Math.min(1,provenance.confidence)):1,
+      evidence:provenance?.evidence || '共同经历或对话' };
+    if (provenance?.eventId) entry.eventId=provenance.eventId;
+    if (provenance?.heardFrom) entry.heardFrom=provenance.heardFrom;
+    if (Number.isFinite(provenance?.x)) entry.x=provenance.x;
+    if (Number.isFinite(provenance?.z)) entry.z=provenance.z;
+    if (Number.isFinite(provenance?.spreadAtTick)) entry.spreadAtTick=provenance.spreadAtTick;
+    (db.world.npcMemory[pid] ||= []).push(entry);
     if (db.world.npcMemory[pid].length > 100) db.world.npcMemory[pid].shift();
+  }
+  // 传闻只从真实目击记忆传播一次；听闻者不会再把传闻包装成亲眼所见。
+  function spreadEcologyRumors(c) {
+    ensureWorld();
+    for (const [sourcePid, sourcePos] of Object.entries(NPC_POS_3D)) {
+      const directMemories=(db.world.npcMemory[sourcePid]||[]).filter(memory=>
+        memory.characterId===c.id && memory.source==='witness' && memory.eventId &&
+        Number.isFinite(memory.spreadAtTick) && db.world.tick>=memory.spreadAtTick);
+      for (const memory of directMemories) {
+        for (const [targetPid,targetPos] of Object.entries(NPC_POS_3D)) {
+          if (targetPid===sourcePid || Math.hypot(sourcePos.x-targetPos.x,sourcePos.z-targetPos.z)>28) continue;
+          const targetMemories=db.world.npcMemory[targetPid]||[];
+          if (targetMemories.some(item=>item.characterId===c.id && item.eventId===memory.eventId && item.source==='hearsay')) continue;
+          const sourceName=NPCS.find(n=>n.person_id===sourcePid)?.name || '村民';
+          remember(targetPid,c,`听${sourceName}提起：${memory.text}`,{
+            source:'hearsay',confidence:0.58,evidence:'听人转述',eventId:memory.eventId,
+            heardFrom:sourcePid,x:memory.x,z:memory.z
+          });
+        }
+      }
+    }
   }
   function repLevel(score) {
     if (score >= 100) return { level:'座上宾', discount:15, rewardPct:20 };
@@ -3532,12 +3562,24 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
         event.type==='flee'?'妖兽受惊逃离':'妖兽警戒';
       const species=sourceMonster?MONSTER_SPECIES[sourceMonster.species_id]?.monster_name:'妖兽';
       const factText=(species||'妖兽')+'在'+title+'（'+(event.note||event.outcome||event.resource||event.water_name||'生态活动')+'）。';
-      const witnesses=Object.entries(NPC_POS_3D).filter(([,p])=>Math.hypot(p.x-ex,p.z-ez)<=20).map(([pid])=>pid);
-      if (!witnesses.length) continue;
+      const nearby=Object.entries(NPC_POS_3D).map(([pid,p])=>({pid,p,distance:Math.hypot(p.x-ex,p.z-ez)}));
+      const witnesses=nearby.filter(item=>item.distance<=20).map(item=>item.pid);
       const factId='fact_ecology_'+event.type+'_'+event.monster_id+'_'+db.world.tick;
-      recordFact(c,factId,factText,witnesses);
-      for (const pid of witnesses) remember(pid,c,factText);
+      if (witnesses.length) recordFact(c,factId,factText,witnesses);
+      for (const pid of witnesses) remember(pid,c,factText,{
+        source:'witness',confidence:1,evidence:'亲眼目击',eventId:factId,x:ex,z:ez,
+        spreadAtTick:db.world.tick+12
+      });
+      // 20米以外、34米以内的村民只能从痕迹和动静推测，不获得事实知识，也不会解锁真实目击者权限。
+      for (const item of nearby.filter(item=>item.distance>20 && item.distance<=34)) {
+        const existing=(db.world.npcMemory[item.pid]||[]).some(memory=>
+          memory.characterId===c.id && memory.eventId===factId && memory.source==='inference');
+        if (!existing) remember(item.pid,c,`看着附近的痕迹与动静，${factText}但我没有亲眼看清，只能先作猜测。`,{
+          source:'inference',confidence:0.28,evidence:'根据痕迹与动静推测',eventId:factId,x:ex,z:ez
+        });
+      }
     }
+    spreadEcologyRumors(c);
     return events;
   }
   // 信息分层：未观察只给轮廓/踪迹；观察到物种与境界带；辨识后才给属性/技能/掉落提示
@@ -5477,7 +5519,15 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
       if (state.location !== c.location) return send(ctx, 400, { error: `${npcName}此刻在${state.location}（${state.activity}），不在你身边`, npc: state });
       if (state.activity === '安睡') return send(ctx, 400, { error: `${npcName}正在安睡，不便打扰`, npc: state });
       const memories = (db.world.npcMemory[pid] || []).filter(m => m.characterId === c.id);
-      const latestMemory = memories.length ? memories[memories.length - 1].text : null;
+      const latestMemoryRecord = memories.length ? memories[memories.length - 1] : null;
+      const latestMemory = latestMemoryRecord?.text || null;
+      const memoryProvenance = latestMemoryRecord ? {
+        source:latestMemoryRecord.source || 'shared',
+        label:({witness:'亲眼目击',hearsay:'听人转述',inference:'根据痕迹推测',shared:'共同经历/对话'})[latestMemoryRecord.source||'shared'] || '来源未标注',
+        confidence:Number.isFinite(latestMemoryRecord.confidence)?latestMemoryRecord.confidence:1,
+        evidence:latestMemoryRecord.evidence || '共同经历或对话',
+        heardFrom:latestMemoryRecord.heardFrom || null
+      } : null;
       const slug = npcSlug(npcName);
       const avail = topicAvailability(c, pid).find(t => t.id === topic);
       if (!avail.available)
@@ -5503,6 +5553,7 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
       advance(c, 2); save();
       const relAfter = c.relationships[pid] || rel;
       send(ctx, 200, { ok: true, npc: state, topic, topics: topicAvailability(c, pid), memoryAvailable: !!latestMemory,
+        memoryProvenance,
         line: entry.text, text_id: entry.text_id, version: entry.version, textEntry: entry,
         ...(entry.missing ? { missing: true } : {}), memoryLine, memoryText: memoryEntry,
         memoryEcho: latestMemory ? { count: memories.length, latest: latestMemory, echoText: echoEntry } : null,
