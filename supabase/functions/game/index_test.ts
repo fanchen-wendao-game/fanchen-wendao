@@ -1043,6 +1043,34 @@ test("3D ecology battle enforces spawn proximity, start replay, and dead-monster
   const dryHydrationLoss = 50 - snapshot.state.characters[id].ecology.monsters.mon_qingjiao_slope.hydration;
   assert.ok(dryHydrationLoss > rainHydrationLoss,
     "dry wind must increase thirst faster than rain");
+
+  // 领地冲突：野猪驱赶靠近的青角鹿，鹿沿威胁来源反方向逃离；附近阿禾只能记住现场目击的事件。
+  const pig = snapshot.state.characters[id].ecology.monsters.mon_heimane_field;
+  const deer = snapshot.state.characters[id].ecology.monsters.mon_qingjiao_slope;
+  pig.current_state = "alert"; pig.x = -15; pig.z = 16; pig.aggro = false;
+  pig.territory_cooldown_tick = 0; pig.territory_target_id = null;
+  deer.current_state = "alert"; deer.x = -18; deer.z = 16; deer.aggro = false;
+  deer.territory_cooldown_tick = 0; deer.flee_from_x = null; deer.flee_from_z = null;
+  snapshot.state.characters[id].ecology.lastTickMs = Date.now() - 1100;
+  const territorial = await call("POST", "/ecology/tick", {
+    characterId:id, place_id:"site_shixi", x:-20, z:16
+  }, token);
+  assert.equal(territorial.status, 200, JSON.stringify(territorial.body));
+  assert.ok(territorial.body.events.some(event =>
+    event.type === "territory_encounter" && event.monster_id === "mon_heimane_field" &&
+    event.rival_id === "mon_qingjiao_slope"),
+    "aggressive wildlife must detect and drive away a nearby herbivore");
+  assert.equal(snapshot.state.characters[id].ecology.monsters.mon_heimane_field.current_state, "territory_alert");
+  assert.equal(snapshot.state.characters[id].ecology.monsters.mon_qingjiao_slope.current_state, "flee");
+  assert.equal(snapshot.state.characters[id].ecology.monsters.mon_qingjiao_slope.flee_from_x, -15,
+    "flee direction must be based on the rival beast, not the player position");
+  const npcEcologyMemories = snapshot.state.world.npcMemory.person_a_he || [];
+  assert.ok(npcEcologyMemories.some(memory => memory.characterId === id && /领地冲突/.test(memory.text)),
+    "nearby NPC must retain a character-specific memory of the ecology event");
+  assert.ok(snapshot.state.characters[id].story.facts.some(fact =>
+    fact.fact_id.includes("fact_ecology_territory_encounter") &&
+    fact.text.includes("妖兽领地冲突")),
+    "the observing character's story must record the witnessed ecology fact");
 });
 
 
