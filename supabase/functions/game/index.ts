@@ -1942,6 +1942,15 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
       for (const n of RESOURCE_NODES) { const r = w.resources[n.id]; r.stock = Math.min(r.max, r.stock + regenSteps); }
       w.lastRegenTick += regenSteps * 24;
     }
+    // 野生食物带每24世界tick按各自速率自然恢复，离线期间通过世界tick一次性补算。
+    const food = ensureEcologyFood();
+    for (const [id, def] of Object.entries(ECOLOGY_FOOD_PATCHES)) {
+      const patch = food[id], steps = Math.floor((w.tick - patch.lastRegenTick) / 24);
+      if (steps > 0) {
+        patch.stock = Math.min(patch.max, patch.stock + steps * def.regen);
+        patch.lastRegenTick += steps * 24;
+      }
+    }
     const now = ambientActive().map(e => e.id);
     for (const id of now) if (!w.ambient.activeIds.includes(id)) {
       const e = AMBIENT_EVENTS.find(x => x.id === id);
@@ -2943,13 +2952,33 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
   function isNightTick() { const phase = db.world.tick % 96; return phase < 20 || phase >= 80; }
   // 物种觅食档案：记录生态行为，不直接生成玩家物品，避免把动物觅食误算成玩家采集收益。
   const MONSTER_FORAGE = {
-    species_xilin:{ resource:'溪虾与水草', terrain:'溪流浅滩', duration:3 },
-    species_huimao:{ resource:'林下菌果', terrain:'灌木与腐叶层', duration:4 },
-    species_qingjiao:{ resource:'嫩草与药草', terrain:'草坡', duration:5 },
-    species_heimane:{ resource:'野根茎与落果', terrain:'田埂林缘', duration:3 },
-    species_kuangshi:{ resource:'岩缝虫类', terrain:'矿道岩壁', duration:6 },
-    species_yehu:{ resource:'林间小兽', terrain:'密林枝间', duration:4 }
+    species_xilin:{ resource:'溪虾与水草', terrain:'溪流浅滩', duration:3, patch:'food_creek' },
+    species_huimao:{ resource:'林下菌果', terrain:'灌木与腐叶层', duration:4, patch:'food_forest' },
+    species_qingjiao:{ resource:'嫩草与药草', terrain:'草坡', duration:5, patch:'food_slope' },
+    species_heimane:{ resource:'野根茎与落果', terrain:'田埂林缘', duration:3, patch:'food_field' },
+    species_kuangshi:{ resource:'岩缝虫类', terrain:'矿道岩壁', duration:6, patch:'food_mine' },
+    species_yehu:{ resource:'林间小兽', terrain:'密林枝间', duration:4, patch:'food_hill' }
   };
+  // 全服共享的野生食物资源：与玩家背包、采集资源分离，避免妖兽觅食凭空生成玩家物品。
+  const ECOLOGY_FOOD_PATCHES = {
+    food_creek:{ name:'溪滩食物带', max:36, regen:3 },
+    food_forest:{ name:'林下菌果带', max:28, regen:2 },
+    food_slope:{ name:'草坡嫩草带', max:42, regen:4 },
+    food_field:{ name:'田埂根茎带', max:30, regen:2 },
+    food_mine:{ name:'矿道虫群带', max:20, regen:1 },
+    food_hill:{ name:'后山小兽活动带', max:18, regen:1 }
+  };
+  function ensureEcologyFood() {
+    const w = db.world;
+    w.ecologyFood ||= {};
+    for (const [id, def] of Object.entries(ECOLOGY_FOOD_PATCHES)) {
+      const patch = w.ecologyFood[id] ||= { stock:def.max, max:def.max, lastRegenTick:w.tick };
+      patch.max = def.max;
+      patch.stock = Number.isFinite(patch.stock) ? Math.max(0, Math.min(def.max, patch.stock)) : def.max;
+      patch.lastRegenTick = Number.isFinite(patch.lastRegenTick) ? patch.lastRegenTick : w.tick;
+    }
+    return w.ecologyFood;
+  }
   // 各物种的日常活动半径与步态节奏：只影响生态移动，不改变战斗属性和掉落概率。
   function monsterRoamProfile(def) {
     const profiles = {
@@ -3025,11 +3054,21 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
         if (!m.waypoint || Math.hypot(m.waypoint.x - m.x, m.waypoint.z - m.z) < 1.2) {
           if (m.waypoint && m.current_state === 'forage') {
             const food = MONSTER_FORAGE[m.species_id] || { resource:'野外食物', terrain:def.habitat_conditions?.terrain || '栖息地' };
-            m.forage_count += 1;
-            m.last_forage_tick = db.world.tick;
-            m.last_forage_resource = food.resource;
-            events.push({ type:'forage', monster_id:m.monster_id, resource:food.resource, terrain:food.terrain,
-              count:m.forage_count });
+            const patches = ensureEcologyFood();
+            const patch = food.patch ? patches[food.patch] : null;
+            if (patch && patch.stock > 0) {
+              patch.stock -= 1;
+              m.forage_count += 1;
+              m.last_forage_tick = db.world.tick;
+              m.last_forage_resource = food.resource;
+              events.push({ type:'forage', monster_id:m.monster_id, resource:food.resource, terrain:food.terrain,
+                patch_id:food.patch, patch_name:ECOLOGY_FOOD_PATCHES[food.patch].name,
+                patch_stock:patch.stock, patch_max:patch.max, count:m.forage_count });
+            } else {
+              events.push({ type:'forage_depleted', monster_id:m.monster_id, patch_id:food.patch || null,
+                patch_name:food.patch ? ECOLOGY_FOOD_PATCHES[food.patch].name : '未知食物带',
+                resource:food.resource, terrain:food.terrain });
+            }
           }
           // 以角色、个体、世界刻和出生代数共同确定巡游点；不同角色的生态进度互不共用。
           const a = hash01(`${c.id}|${m.monster_id}|${db.world.tick}|${m.defeated_count}|${Math.floor(m.x)}`) * Math.PI * 2;
@@ -3067,8 +3106,12 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
   }
   function ecologyView(c, playerPos) {
     const e = ensureEcology(c);
+    const food = ensureEcologyFood();
     return { place_id:'site_shixi', safe_zone:SAFE_ZONE, night:isNightTick(), worldTick:db.world.tick,
       monsters: MONSTER_SPAWNS.map(sp => monsterView(c, e.monsters[sp.monster_id], playerPos)),
+      foodPatches:Object.entries(ECOLOGY_FOOD_PATCHES).map(([id, def]) => ({
+        id, name:def.name, stock:food[id].stock, max:food[id].max
+      })),
       battle3d: e.battle3d ? battle3dView(c) : null,
       dropLog: e.dropLog.slice(-20), encounterLog: e.encounterLog.slice(-20) };
   }
