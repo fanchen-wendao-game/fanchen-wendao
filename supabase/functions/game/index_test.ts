@@ -813,7 +813,10 @@ test("3D ecology battle enforces spawn proximity, start replay, and dead-monster
   for (const m of Object.values(snapshot.state.characters[id].ecology.monsters)) {
     if (m.species_id === "species_yehu") continue; // 夜行物种白天休息，不参与白天巡游断言
     m.current_state = "forage";
-    m.waypoint = null;
+    m.waypoint = { x:m.home_x, z:m.home_z }; // 到达觅食点时触发一次物种专属觅食记录
+    m.forage_count = 0;
+    m.last_forage_tick = null;
+    m.last_forage_resource = null;
     m.aggro = false;
     m.x = m.home_x; m.z = m.home_z;
   }
@@ -834,6 +837,23 @@ test("3D ecology battle enforces spawn proximity, start replay, and dead-monster
     "herbivores must use the broadest daytime grazing range");
   assert.equal(ecologyMonsters.mon_yehu_hill.current_state, "rest",
     "nocturnal species must rest during the daytime");
+  const forageEvents = patrol.body.events.filter(event => event.type === "forage");
+  const expectedFood = {
+    mon_xilin_creek_n:"溪虾与水草",
+    mon_huimao_forest_e:"林下菌果",
+    mon_qingjiao_slope:"嫩草与药草",
+    mon_heimane_field:"野根茎与落果",
+    mon_kuangshi_mine:"岩缝虫类"
+  };
+  for (const [id, resource] of Object.entries(expectedFood)) {
+    const event = forageEvents.find(item => item.monster_id === id);
+    assert.ok(event, id + " must emit a foraging event when reaching its feeding point");
+    assert.equal(event.resource, resource, id + " must use its species-specific diet");
+    assert.equal(ecologyMonsters[id].forage_count, 1, "one completed feeding point increments ecology count once");
+    assert.equal(ecologyMonsters[id].last_forage_resource, resource);
+  }
+  assert.ok(!forageEvents.some(event => event.monster_id === "mon_yehu_hill"),
+    "nocturnal species must not forage during daytime rest");
 });
 
 
