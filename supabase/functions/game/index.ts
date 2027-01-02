@@ -3394,7 +3394,8 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
           hunter.last_hunt_result='escaped';
           const event={id:`eco_predation_escape_${hunter.id}_${target.id}_${day}`,day,tick:day*96,
             type:'predation_escape',species_id:target.species_id,species_name:MONSTER_SPECIES[target.species_id]?.monster_name||target.species_id,
-            predator_id:hunter.id,prey_id:target.id,guarded,detail:guarded?'幼兽在亲代护卫下逃脱捕食':'猎物察觉追踪并成功逃脱'};
+            predator_id:hunter.id,prey_id:target.id,x:preyPatch.x,z:preyPatch.z,guarded,
+            detail:guarded?'幼兽在亲代护卫下逃脱捕食':'猎物察觉追踪并成功逃脱'};
           pop.events.push(event);emitted.push(event);continue;
         }
         const preyPop=pop.species[target.species_id], habitatId=target.habitat_id;
@@ -3416,7 +3417,7 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
         db.world.ecologyCarcasses=db.world.ecologyCarcasses.slice(-120);
         const event={id:`eco_predation_${hunter.id}_${target.id}_${day}`,day,tick:day*96,
           type:'predation',species_id:target.species_id,species_name:MONSTER_SPECIES[target.species_id]?.monster_name||target.species_id,
-          predator_id:hunter.id,prey_id:target.id,corpse_id:corpseId,guarded,
+          predator_id:hunter.id,prey_id:target.id,corpse_id:corpseId,x:corpse.x,z:corpse.z,guarded,
           detail:guarded?'捕食者突破亲代护卫，幼兽被捕杀':'捕食者成功追踪并捕杀猎物'};
         pop.events.push(event);emitted.push(event);
       }
@@ -3439,7 +3440,8 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
       scavenger.satiety=Math.min(100,(scavenger.satiety||70)+12);
       pop.events.push({id:`eco_scavenge_${corpse.id}_${day}`,day,tick:day*96,type:'scavenging',
         species_id:'species_huimao',species_name:MONSTER_SPECIES.species_huimao.monster_name,
-        scavenger_id:scavenger.id,corpse_id:corpse.id,detail:'灰毛林獾取食遗骸，尸体进入残骸阶段'});
+        scavenger_id:scavenger.id,corpse_id:corpse.id,x:corpse.x,z:corpse.z,
+        detail:'灰毛林獾取食遗骸，尸体进入残骸阶段'});
       pop.events=pop.events.slice(-40);
     }
   }
@@ -4097,8 +4099,45 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
       flee_conditions:def.flee_conditions, drop_hint:def.drop_table.map(d => d.item_id),
       habitat_conditions:def.habitat_conditions, activity_period:def.activity_period };
   }
+  function recordSharedWildlifeWitnesses(c, playerPos) {
+    ensureWorld();
+    const pop=ensureEcologyPopulation(),story=ensureStory(c);
+    story.sharedEcologyEventLedger ||= {};
+    const eligible=(pop.events||[]).filter(event=>
+      ['predation','predation_escape','scavenging'].includes(event.type)&&
+      event.id&&Number.isFinite(event.x)&&Number.isFinite(event.z));
+    for(const event of eligible) {
+      const eventKey=String(event.id);
+      if(story.sharedEcologyEventLedger[eventKey]) continue;
+      const factId='fact_'+eventKey;
+      const species=event.species_name||MONSTER_SPECIES[event.species_id]?.monster_name||'野外妖兽';
+      const text=event.type==='predation'
+        ? species+'在'+(ECOLOGY_FOOD_PATCHES[event.habitat_id]?.name||'野外')+'遭到捕食，现场留下遗骸。'
+        : event.type==='predation_escape'
+          ? species+'在野外遭遇捕食追逐，最终逃脱。'
+          : '灰毛林獾取食了一处妖兽遗骸，附近留下新的活动痕迹。';
+      const nearby=Object.entries(NPC_POS_3D).map(([pid,pos])=>({pid,pos,distance:Math.hypot(pos.x-event.x,pos.z-event.z)}));
+      const witnesses=nearby.filter(item=>item.distance<=20).map(item=>item.pid);
+      if(witnesses.length) recordFact(c,factId,text,witnesses);
+      for(const pid of witnesses) remember(pid,c,text,{source:'witness',confidence:1,evidence:'亲眼目击全服生态事件',
+        eventId:eventKey,x:event.x,z:event.z,spreadAtTick:db.world.tick+12});
+      for(const item of nearby.filter(item=>item.distance>20&&item.distance<=34)) {
+        const exists=(db.world.npcMemory[item.pid]||[]).some(memory=>
+          memory.characterId===c.id&&memory.eventId===eventKey&&memory.source==='inference');
+        if(!exists) remember(item.pid,c,'附近出现迹象：'+text+'但我没有亲眼看清，只能先作猜测。',{
+          source:'inference',confidence:0.28,evidence:'根据共享生态痕迹推测',eventId:eventKey,x:event.x,z:event.z});
+      }
+      story.sharedEcologyEventLedger[eventKey]=db.world.tick;
+      if(playerPos&&Math.hypot(playerPos.x-event.x,playerPos.z-event.z)<=24)
+        story.flags.ecology_shared_event_seen ||= db.world.tick;
+    }
+    const keys=Object.keys(story.sharedEcologyEventLedger);
+    if(keys.length>120) for(const key of keys.slice(0,keys.length-120)) delete story.sharedEcologyEventLedger[key];
+    spreadEcologyRumors(c);
+  }
   function ecologyView(c, playerPos) {
     const e = ensureEcology(c);
+    recordSharedWildlifeWitnesses(c,playerPos);
     const food = ensureEcologyFood();
     return { place_id:'site_shixi', safe_zone:SAFE_ZONE, night:isNightTick(), worldTick:db.world.tick,
       population:{...wildlifePopulationView(),individuals:wildlifeIndividualsView(),carcasses:(db.world.ecologyCarcasses||[]).map(c=>({...c}))},
@@ -4789,7 +4828,8 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
       const c = getOwned(ctx, ctx.query.get('characterId')); if (!c) return;
       if (!requireFormal(c, ctx)) return;
       const pos = c.pos && c.pos.place_id === 'site_shixi' ? { x:c.pos.x, z:c.pos.z } : null;
-      save(); send(ctx, 200, { ok:true, ecology:ecologyView(c, pos), story:storyView(c) });
+      const ecology=ecologyView(c,pos),story=storyView(c);
+      save(); send(ctx, 200, { ok:true, ecology, story });
     },
     'POST /ecology/tick': async (ctx) => { // 客户端每秒上报坐标，服务端步进生态并校验位移
       const { characterId, x, z, place_id, dt } = ctx.body;
@@ -4836,8 +4876,8 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
         refreshStoryUnlocks(c);
         taskUpdate = { resolution:'avoided', note:'避开完成：妖兽仍在溪边，后续与击败不同' };
       }
-      save(); send(ctx, 200, { ok:true, events, taskUpdate, ecology:ecologyView(c, pos),
-        story: taskUpdate ? storyView(c) : undefined });
+      const ecology=ecologyView(c,pos),story=taskUpdate?storyView(c):undefined;
+      save(); send(ctx, 200, { ok:true, events, taskUpdate, ecology, story });
     },
     'POST /ecology/action': async (ctx) => { // observe辨识/track循迹/avoid规避/evacuate撤离
       const { characterId, op, monster_id, x, z, place_id, requestId } = ctx.body;
