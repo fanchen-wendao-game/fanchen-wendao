@@ -3057,7 +3057,16 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
       monster:{ hp:Math.max(0,m.hp), maxHp:m.maxHp, atk:def.attributes.atk, x:+m.x.toFixed(2), z:+m.z.toFixed(2),
         current_state:m.current_state, skill:def.skills[0], skill_cooldown:b.monster_skill_cooldown },
       cooldowns:b.cooldowns, artifact_ready_exchange:b.artifact_ready_exchange,
-      pill:{ item:HEALING.pillItem, heal:healPillAmount(c.unlockedRealm), used:b.pills_used, maxPerBattle:HEALING.pillMaxPerBattle },
+      skills:(c.techniques || []).filter(id => !!TECHNIQUES[id]).map(id => {
+        const t = TECHNIQUES[id], readyExchange = b.cooldowns[id] || 1;
+        return { technique_id:id, technique_name:t.name, skill_name:t.skill, kind:t.kind,
+          cooldown:t.cooldown, ready_exchange:readyExchange, ready:readyExchange <= b.exchange,
+          range:t.range || 0, radius:t.radius || 0 };
+      }),
+      artifact:{ obtained:!!c.artifact?.obtained, state:c.artifact?.state || 'stowed',
+        durability:c.artifact?.durability || 0, ready_exchange:b.artifact_ready_exchange },
+      pill:{ item:HEALING.pillItem, heal:healPillAmount(c.unlockedRealm), used:b.pills_used, maxPerBattle:HEALING.pillMaxPerBattle,
+        remaining:Math.max(0, HEALING.pillMaxPerBattle - b.pills_used), available:(c.inventory[HEALING.pillItem] || 0) > 0 },
       retreat_rate:b.retreat_rate, log:b.log.slice(-40),
       origin:{ x:b.origin_x, z:b.origin_z, travel_task_id:b.travel_task_id },
       note:'服务端权威结算；客户端只发行动意图与坐标，伤害/命中/掉落服务端判定' };
