@@ -2054,6 +2054,29 @@ async function ecologyTick(now) {
           const name = monsterMeshes.get(ev.monster_id)?.data?.monster_name || '妖兽';
           showToast(name + '饮水完毕，恢复活动');
         }
+        else if (ev.type === 'hunt_spotted') {
+          const hunter = monsterMeshes.get(ev.monster_id)?.data?.monster_name || '捕食者';
+          const prey = monsterMeshes.get(ev.prey_id)?.data?.monster_name || '猎物';
+          showToast(hunter + '发现了受伤的' + prey + '，开始潜伏追踪');
+        }
+        else if (ev.type === 'prey_alert') {
+          const hunter = monsterMeshes.get(ev.monster_id)?.data?.monster_name || '捕食者';
+          const prey = monsterMeshes.get(ev.prey_id)?.data?.monster_name || '猎物';
+          showToast(prey + '察觉到' + hunter + '靠近，开始逃跑');
+        }
+        else if (ev.type === 'predation_kill') {
+          const hunter = monsterMeshes.get(ev.monster_id)?.data?.monster_name || '捕食者';
+          const prey = monsterMeshes.get(ev.prey_id)?.data?.monster_name || ev.prey_name || '猎物';
+          showToast(hunter + '完成捕食：' + prey + '倒在了野外');
+        }
+        else if (ev.type === 'predation_escape') {
+          const prey = monsterMeshes.get(ev.prey_id)?.data?.monster_name || ev.prey_name || '猎物';
+          showToast(prey + '挣脱了扑击，带伤逃入林中');
+        }
+        else if (ev.type === 'hunt_lost') {
+          const hunter = monsterMeshes.get(ev.monster_id)?.data?.monster_name || '捕食者';
+          showToast(hunter + '失去了猎物踪迹');
+        }
         else if (ev.type === 'territory_encounter' || ev.type === 'territory_clash') {
           const name = monsterMeshes.get(ev.monster_id)?.data?.monster_name || '妖兽';
           const rival = monsterMeshes.get(ev.rival_id)?.data?.monster_name || '另一只妖兽';
