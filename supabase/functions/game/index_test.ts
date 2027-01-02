@@ -1544,6 +1544,22 @@ test("wildlife hunger causes food-seeking and deterministic natural injury/death
   assert.ok(populationBefore.populations.length >= 6, "shared ecology must expose all configured species populations");
   const xilinBefore = populationBefore.populations.find(p => p.species_id === "species_xilin");
   assert.ok(xilinBefore && xilinBefore.count > 0 && xilinBefore.count <= xilinBefore.capacity);
+  // 将一只夜林枭与一只灰毛林獾设置为可复现的捕食验收样本。
+  const registry=snapshot.state.world.ecologyIndividuals;
+  const hunter=(registry.bySpecies.species_yehu||[]).find(item=>item.alive!==false);
+  const preyRecords=registry.bySpecies.species_huimao||[];
+  const prey=preyRecords.find(item=>item.alive!==false);
+  assert.ok(hunter&&prey,"predator and prey individual records must exist");
+  hunter.id="test_owl_predator";hunter.habitat_id="food_hill";hunter.satiety=0;hunter.last_predation_day=-999;
+  for(const item of preyRecords) if(item.alive!==false) { item.alive=false;item.death_reason="test_fixture"; }
+  const nextPredationDay=Math.floor(snapshot.world_tick/96)+1;
+  let preyId="test_badger_prey",suffix=0;
+  const stableRoll=key=>{let h=2166136261;for(let i=0;i<key.length;i++){h^=key.charCodeAt(i);h=Math.imul(h,16777619);}return (h>>>0)/4294967296;};
+  while(stableRoll(`predation:${hunter.id}:${preyId}:${nextPredationDay}`)>=0.56) preyId=`test_badger_prey_${++suffix}`;
+  prey.id=preyId;prey.alive=true;prey.species_id="species_huimao";prey.habitat_id="food_forest";
+  prey.life_stage="adult";prey.age_days=240;prey.parent_ids=[];prey.mate_id=null;
+  const preyPopulation=snapshot.state.world.ecologyPopulation.species.species_huimao;
+  preyPopulation.count=1;preyPopulation.habitatCounts.food_forest=1;preyPopulation.habitatCounts.food_forest_west=0;
   snapshot.state.world.ecologyFood.food_creek.stock = 0;
   const rest = await call("POST", "/action", {
     characterId: id, action: "rest", ticks: 288, requestId: "wildlife-population-three-days"
@@ -1560,6 +1576,14 @@ test("wildlife hunger causes food-seeking and deterministic natural injury/death
     "the same shared individual must age as world days pass");
   assert.equal(populationAfter.individuals.length, populationAfter.populations.reduce((sum, species) => sum + species.count, 0),
     "individual records must remain aligned with aggregate population counts");
+  const predationEvent=populationAfter.recentEvents.find(event=>event.type==="predation"&&event.prey_id===preyId);
+  assert.ok(predationEvent,"a hungry predator must successfully hunt a nearby prey under a deterministic test seed");
+  assert.equal(registry.bySpecies.species_huimao.find(item=>item.id===preyId)?.alive,false,
+    "predation must kill the exact shared prey individual");
+  assert.ok((snapshot.state.world.ecologyCarcasses||[]).some(corpse=>corpse.individual_id===preyId&&corpse.death_cause==="predation"),
+    "predation must create a persistent carcass linked to the prey and predator");
+  assert.equal(populationAfter.populations.find(item=>item.species_id==="species_huimao").count,0,
+    "predation must decrement the shared prey population exactly once");
   assert.ok(snapshot.state.world.ecologyFood.food_creek.stock > 0, "depleted food patches must regenerate over elapsed days");
   for (const species of populationAfter.populations) {
     assert.ok(species.count >= 0 && species.count <= species.capacity, "population must stay within carrying capacity");
