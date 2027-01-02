@@ -9,6 +9,18 @@ html,body{margin:0;width:100%;height:100%;min-height:100dvh;overflow:hidden;back
 #title{top:10px;left:10px}
 #hud{top:10px;right:10px}
 #status{bottom:10px;left:10px;max-width:56vw}
+#ecologyPanel{position:fixed;z-index:6;top:58px;right:10px;width:min(190px,42vw);color:#fff8e8;
+ background:rgba(24,36,28,.68);backdrop-filter:blur(10px);border:1px solid rgba(255,232,190,.38);
+ border-radius:12px;padding:7px 9px;box-shadow:0 6px 18px rgba(10,20,24,.18);font-size:11px;line-height:1.45}
+#ecologyToggle{display:flex;align-items:center;justify-content:space-between;width:100%;border:0;padding:0;
+ color:#ffe9bd;background:transparent;font:inherit;font-weight:700;letter-spacing:.08em;text-align:left}
+#ecologyBody{margin-top:6px}
+#ecologyPanel.collapsed #ecologyBody{display:none}
+.eco-season{display:flex;justify-content:space-between;color:#d9e5cb;margin-bottom:5px}
+.eco-row{display:flex;justify-content:space-between;gap:8px;padding:2px 0;border-top:1px solid rgba(255,232,190,.12)}
+.eco-row span{color:#e9e0ca}.eco-row b{color:#fff3d8;font-variant-numeric:tabular-nums}
+.eco-total{margin-top:5px;color:#c7d9c4;font-size:10px}
+@media(max-width:640px){#ecologyPanel{top:56px;right:8px;width:142px;padding:6px 7px;font-size:10px}#ecologyBody{margin-top:4px}.eco-row{padding:1px 0}}
 #help{bottom:10px;right:10px;text-align:right}
 #taskbar{position:fixed;z-index:12;left:12px;bottom:76px;top:auto;width:min(292px,72vw);max-height:42vh;overflow-y:auto;overflow-x:hidden;touch-action:pan-y;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;
  color:#fff8e8;background:linear-gradient(145deg,rgba(22,39,43,.88),rgba(20,30,37,.80));backdrop-filter:blur(14px);
@@ -128,6 +140,10 @@ html,body{margin:0;width:100%;height:100%;min-height:100dvh;overflow:hidden;back
 <div id="app"></div>
 <div class="panel" id="title"><b>凡尘问道 · 石溪村3D原型</b><br>第四步：妖兽生态/战斗闭环（临时程序化模型，非正式资产）</div>
 <div class="panel" id="hud">加载中…</div>
+<div id="ecologyPanel" class="collapsed">
+  <button id="ecologyToggle" type="button" aria-expanded="false"><span>山野生态</span><span>＋</span></button>
+  <div id="ecologyBody">等待生态数据…</div>
+</div>
 <div class="panel" id="status">连接服务端…</div>
 <div class="panel" id="help">右侧方向键移动 · 下方摇杆连续操控 · 左侧拖拽视角<br>WASD移动 · E交谈 · 滚轮缩放</div>
 <button id="cultivateBtn" type="button">修炼 · 境界</button>
