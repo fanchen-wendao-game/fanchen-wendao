@@ -866,7 +866,6 @@ test("3D ecology battle enforces spawn proximity, start replay, and dead-monster
     }, token);
     assert.equal(feedingTick.status, 200, JSON.stringify(feedingTick.body));
   }
-  const forageEvents = (snapshot.state.characters[id].ecology.monsters ? [] : []);
   const completedFeedings = snapshot.state.characters[id].ecology.monsters;
   for (const [id, resource] of Object.entries(expectedFood)) {
     const monster = completedFeedings[id];
@@ -891,8 +890,8 @@ test("3D ecology battle enforces spawn proximity, start replay, and dead-monster
     assert.ok(Number.isFinite(patch.x) && Number.isFinite(patch.z));
     assert.ok(patch.terrain && patch.habitat);
   }
-  assert.ok(!forageEvents.some(event => event.monster_id === "mon_yehu_hill"),
-    "nocturnal species must not forage during daytime rest");
+  assert.ok(!forageStarts.some(event => event.monster_id === "mon_yehu_hill"),
+    "nocturnal species must not start feeding during daytime rest");
   for (const patch of patrol.body.ecology.foodPatches) {
     assert.ok(Number.isFinite(patch.x) && Number.isFinite(patch.z),
       "every shared food patch must expose its real scene coordinates");
