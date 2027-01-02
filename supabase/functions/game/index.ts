@@ -2806,11 +2806,11 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
 
   // ---------- 第四步：妖兽生态 + 3D战斗（复用 playerCombatStats/BEASTS/BEAST_SKILLS/掉落衰减/败北规则，不另起公式） ----------
   // 数值初始平衡待胡确认。生态状态按角色存档隔离（公共世界共享生态待世界实例层，当前不冒充多人共享）。
-  const MONSTER_STATES = ['rest','roam','forage','seek_water','drink','alert','detected','approach','attack','hurt','flee','dead','gone','return'];
-  const MONSTER_TRANSITIONS = { rest:['roam','forage','seek_water','alert','detected','flee','hurt','dead'], roam:['forage','rest','seek_water','alert','detected','hurt','flee','dead'],
-    forage:['roam','rest','seek_water','alert','detected','flee','hurt','dead'], seek_water:['drink','forage','roam','rest','alert','flee','hurt','dead'],
-    drink:['seek_water','forage','rest','alert','flee','hurt','dead'], alert:['detected','roam','forage','seek_water','flee','hurt','dead'],
-    detected:['approach','attack','flee','alert','return','dead'], approach:['attack','detected','flee','return','hurt','dead'],
+  const MONSTER_STATES = ['rest','roam','forage','seek_water','drink','alert','territory_alert','detected','approach','attack','hurt','flee','dead','gone','return'];
+  const MONSTER_TRANSITIONS = { rest:['roam','forage','seek_water','alert','detected','flee','hurt','dead'], roam:['forage','rest','seek_water','alert','territory_alert','detected','hurt','flee','dead'],
+    forage:['roam','rest','seek_water','alert','territory_alert','detected','flee','hurt','dead'], seek_water:['drink','forage','roam','rest','alert','flee','hurt','dead'],
+    drink:['seek_water','forage','rest','alert','flee','hurt','dead'], alert:['detected','roam','forage','seek_water','territory_alert','flee','hurt','dead'],
+    territory_alert:['alert','roam','forage','flee','detected','hurt','dead'], detected:['approach','attack','flee','alert','return','dead'], approach:['attack','detected','flee','return','hurt','dead'],
     attack:['approach','hurt','flee','dead','return'], hurt:['attack','approach','flee','dead','return'],
     flee:['return','roam','forage','dead'], return:['roam','forage','rest','seek_water','alert','dead'], dead:['gone'], gone:['roam','forage','rest'] };
   const SAFE_ZONE = { minX:-26, maxX:26, minZ:-24, maxZ:20 }; // 村庄安全区：高危险妖兽不入，追击到界脱战
@@ -2953,6 +2953,10 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
       m.water_path = Array.isArray(m.water_path) ? m.water_path.filter(p => Number.isFinite(p?.x) && Number.isFinite(p?.z)).slice(0,120) : [];
       m.drink_progress = Number.isFinite(m.drink_progress) ? Math.max(0,Math.min(3,m.drink_progress)) : 0;
       m.last_drink_tick = Number.isFinite(m.last_drink_tick) ? m.last_drink_tick : null;
+      m.territory_target_id = typeof m.territory_target_id === 'string' ? m.territory_target_id : null;
+      m.territory_cooldown_tick = Number.isFinite(m.territory_cooldown_tick) ? m.territory_cooldown_tick : 0;
+      m.flee_from_x = Number.isFinite(m.flee_from_x) ? m.flee_from_x : null;
+      m.flee_from_z = Number.isFinite(m.flee_from_z) ? m.flee_from_z : null;
       if (!m.waypoint || !Number.isFinite(m.waypoint.x) || !Number.isFinite(m.waypoint.z)) m.waypoint = null;
       if (m.current_state === 'dead' || m.current_state === 'gone') {
         m.hp = 0;
@@ -3183,10 +3187,16 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
         m.aggro = false; setMonsterState(m, 'return');
         events.push({ type:'deaggro', monster_id:m.monster_id, reason:'脱战返回栖息地' });
       }
-      if (m.current_state === 'flee' && playerPos) {
-        const fx = m.x + (m.x - playerPos.x), fz = m.z + (m.z - playerPos.z);
+      if (m.current_state === 'flee' && (playerPos || Number.isFinite(m.flee_from_x))) {
+        const threatX = Number.isFinite(m.flee_from_x) ? m.flee_from_x : playerPos.x;
+        const threatZ = Number.isFinite(m.flee_from_z) ? m.flee_from_z : playerPos.z;
+        const threatDistance = Math.hypot(m.x - threatX, m.z - threatZ);
+        const fx = m.x + (m.x - threatX), fz = m.z + (m.z - threatZ);
         moveMonsterToward(m, fx, fz, def.movement_speed * 1.25, dt);
-        if (distP > def.alert_range + 10) { setMonsterState(m, 'return'); }
+        if (threatDistance > 14) {
+          m.flee_from_x = null; m.flee_from_z = null;
+          if (!playerPos || distP > def.alert_range + 10) setMonsterState(m, 'return');
+        }
       } else if (m.aggro && playerPos && (m.current_state === 'approach' || m.current_state === 'detected')) {
         if (distP <= def.attack_range) setMonsterState(m, 'attack');
         else moveMonsterToward(m, playerPos.x, playerPos.z, def.movement_speed, dt);
@@ -3195,6 +3205,15 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
       } else if (m.current_state === 'return') {
         if (distHome < 1.5) { m.hp = Math.min(m.maxHp, m.hp + Math.ceil(m.maxHp * 0.25)); setMonsterState(m, 'forage'); }
         else moveMonsterToward(m, m.home_x, m.home_z, def.movement_speed, dt);
+      } else if (m.current_state === 'territory_alert') {
+        const rival = m.territory_target_id ? e.monsters[m.territory_target_id] : null;
+        if (!rival || ['dead','gone'].includes(rival.current_state) || Math.hypot(rival.x-m.x,rival.z-m.z) > 18) {
+          m.territory_target_id = null; setMonsterState(m,'forage');
+        } else if (Math.hypot(rival.x-m.x,rival.z-m.z) <= 4.2) {
+          events.push({ type:'territory_clash', monster_id:m.monster_id, rival_id:rival.monster_id, x:m.x, z:m.z, rival_x:rival.x, rival_z:rival.z });
+          m.territory_cooldown_tick = db.world.tick + 24;
+          m.territory_target_id = null; setMonsterState(m,'alert');
+        } else moveMonsterToward(m,rival.x,rival.z,def.movement_speed*0.55,dt);
       } else if (m.current_state === 'seek_water') {
         const target = m.target_water_id && ECOLOGY_WATER_POINTS[m.target_water_id];
         if (!target) {
@@ -3292,6 +3311,48 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
         const pace = (m.current_state === 'forage' ? profile.speed * 0.72 : profile.speed) * weatherProfile.speed;
         moveMonsterToward(m, m.waypoint.x, m.waypoint.z, def.movement_speed * pace, dt);
       }
+    }
+    // 领地相遇在完整移动步进后统一判定，避免遍历顺序导致同一对妖兽重复触发。
+    for (let i=0;i<MONSTER_SPAWNS.length;i++) for (let j=i+1;j<MONSTER_SPAWNS.length;j++) {
+      const a=e.monsters[MONSTER_SPAWNS[i].monster_id], b=e.monsters[MONSTER_SPAWNS[j].monster_id];
+      if (!a || !b || ['dead','gone','flee','return','territory_alert'].includes(a.current_state) || ['dead','gone','flee','return','territory_alert'].includes(b.current_state)) continue;
+      if (db.world.tick < Math.max(a.territory_cooldown_tick||0,b.territory_cooldown_tick||0)) continue;
+      if (Math.hypot(a.x-b.x,a.z-b.z)>7.5) continue;
+      const da=MONSTER_SPECIES[a.species_id], dB=MONSTER_SPECIES[b.species_id];
+      const hostileA=['territorial','aggressive'].includes(da.aggression_type), hostileB=['territorial','aggressive'].includes(dB.aggression_type);
+      if (!hostileA && !hostileB) continue;
+      let aggressor=hostileA?a:b, target=aggressor===a?b:a;
+      const targetDef=MONSTER_SPECIES[target.species_id];
+      const preyLike=['passive','defensive'].includes(targetDef.aggression_type) || ['herbivore','forager'].includes(targetDef.behavior_profile);
+      if (!preyLike && hostileA && hostileB && aggressor.monster_id.localeCompare(target.monster_id)>0) [aggressor,target]=[target,aggressor];
+      const aggressorDef=MONSTER_SPECIES[aggressor.species_id], rivalDef=MONSTER_SPECIES[target.species_id];
+      aggressor.territory_target_id=target.monster_id; aggressor.territory_cooldown_tick=db.world.tick+24;
+      setMonsterState(aggressor,'territory_alert');
+      if (preyLike || ['passive','defensive'].includes(rivalDef.aggression_type)) {
+        target.flee_from_x=aggressor.x; target.flee_from_z=aggressor.z;
+        target.territory_cooldown_tick=db.world.tick+24; setMonsterState(target,'flee');
+      } else { target.territory_cooldown_tick=db.world.tick+24; setMonsterState(target,'alert'); }
+      events.push({ type:'territory_encounter', monster_id:aggressor.monster_id, rival_id:target.monster_id,
+        x:aggressor.x, z:aggressor.z, rival_x:target.x, rival_z:target.z,
+        outcome:preyLike?'驱赶':'领地对峙', note:aggressorDef.monster_name+'与'+rivalDef.monster_name+'发生领地冲突' });
+    }
+    // NPC只会记住自己现场附近发生的生态事件；知识和共同记忆均按角色/NPC分别保存。
+    const ecologyWitnessTypes = new Set(['forage','forage_depleted','seek_water','drink_start','drink','territory_encounter','territory_clash','alert','flee']);
+    for (const event of events) {
+      if (!ecologyWitnessTypes.has(event.type)) continue;
+      const sourceMonster=e.monsters[event.monster_id];
+      const ex=Number.isFinite(event.x)?event.x:sourceMonster?.x, ez=Number.isFinite(event.z)?event.z:sourceMonster?.z;
+      if (!Number.isFinite(ex)||!Number.isFinite(ez)) continue;
+      const title=event.type==='territory_encounter'?'妖兽领地冲突':event.type==='territory_clash'?'妖兽领地对峙':
+        event.type==='forage'||event.type==='forage_depleted'?'妖兽觅食':event.type==='seek_water'||event.type==='drink_start'||event.type==='drink'?'妖兽饮水':
+        event.type==='flee'?'妖兽受惊逃离':'妖兽警戒';
+      const species=sourceMonster?MONSTER_SPECIES[sourceMonster.species_id]?.monster_name:'妖兽';
+      const factText=(species||'妖兽')+'在'+title+'（'+(event.note||event.outcome||event.resource||event.water_name||'生态活动')+'）。';
+      const witnesses=Object.entries(NPC_POS_3D).filter(([,p])=>Math.hypot(p.x-ex,p.z-ez)<=20).map(([pid])=>pid);
+      if (!witnesses.length) continue;
+      const factId='fact_ecology_'+event.type+'_'+event.monster_id+'_'+db.world.tick;
+      recordFact(c,factId,factText,witnesses);
+      for (const pid of witnesses) remember(pid,c,factText);
     }
     return events;
   }
