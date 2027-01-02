@@ -490,8 +490,9 @@ test("nine-realm progression enforces breakthrough gates and round-safe tribulat
   assert.equal(snapshot.state.characters[id].tribulation, null);
 
   // 化相属于高危境界：未显式确认不得开始；风险预览与start校验一致。
-  c.unlockedRealm = 4;
-  c.cultivation = 7000;
+  const highRiskCharacter = snapshot.state.characters[id];
+  highRiskCharacter.unlockedRealm = 4;
+  highRiskCharacter.cultivation = 7000;
   const highRiskPreview = await call("POST", "/tribulation", { characterId: id, op: "preview" }, token);
   assert.equal(highRiskPreview.status, 200);
   assert.equal(highRiskPreview.body.risk.targetRealm, "化相");
