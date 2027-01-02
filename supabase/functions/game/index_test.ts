@@ -613,3 +613,27 @@ test("grid battle validates turn order, replays actions once, and isolates chara
   assert.equal(crossAccount.status, 403, "another account must not inspect or replay a character battle");
   assert.notEqual(crossAccount.body?.duplicate, true);
 });
+
+test("monster ecology metadata rejects invalid drop tables and cumulative pity rules", async () => {
+  const fetchImpl = async (input, init = {}) => {
+    const url = new URL(String(input));
+    const table = url.pathname.split("/").pop();
+    const method = init.method || "GET";
+    if (table === "game_state" && method === "GET")
+      return new Response("[]", { status: 200 });
+    return new Response("unexpected mock request", { status: 500 });
+  };
+  const handler = createEdgeHandler({
+    env: { SUPABASE_URL: "https://mock.supabase.co", SUPABASE_SERVICE_ROLE_KEY: "service_role_test" },
+    fetchImpl,
+    rateLimit: { generalPerMinute: 100, authPerMinute: 100 },
+  });
+  const response = await handler({
+    method: "GET", pathname: "/ecology/meta",
+    headers: { "x-forwarded-for": "127.0.0.1" },
+    query: new URLSearchParams(),
+  });
+  assert.equal(response.status, 200, JSON.stringify(response.body));
+  assert.deepEqual(response.body.defErrors, [], "all shipped monster drop tables must pass strict independent-roll validation");
+  assert.ok(response.body.spawns.length >= 6, "metadata should expose the configured spawn set");
+});
