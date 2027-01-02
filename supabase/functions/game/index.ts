@@ -2942,6 +2942,8 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
       m.respawn_at_tick = Number.isFinite(m.respawn_at_tick) ? m.respawn_at_tick : null;
       m.state_since_tick = Number.isFinite(m.state_since_tick) ? m.state_since_tick : db.world.tick;
       m.forage_count = Number.isFinite(m.forage_count) ? Math.max(0, Math.floor(m.forage_count)) : 0;
+      m.forage_target_patch_id = typeof m.forage_target_patch_id === 'string' && ECOLOGY_FOOD_PATCHES[m.forage_target_patch_id] ? m.forage_target_patch_id : null;
+      m.forage_progress = Number.isFinite(m.forage_progress) ? Math.max(0, Math.min(10, m.forage_progress)) : 0;
       m.last_forage_tick = Number.isFinite(m.last_forage_tick) ? m.last_forage_tick : null;
       m.last_forage_resource = typeof m.last_forage_resource === 'string' ? m.last_forage_resource : null;
       m.target_food_patch_id = typeof m.target_food_patch_id === 'string' && ECOLOGY_FOOD_PATCHES[m.target_food_patch_id]
@@ -3244,7 +3246,45 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
       } else if (['roam','forage'].includes(m.current_state)) {
         const profile = monsterRoamProfile(def);
         if (!m.waypoint || Math.hypot(m.waypoint.x - m.x, m.waypoint.z - m.z) < 1.2) {
-          if (m.current_state === 'forage' && db.world.tick >= m.food_retry_tick) {
+          if (m.forage_target_patch_id && m.current_state === 'forage') {
+            const feedingId = m.forage_target_patch_id;
+            const feedingDef = MONSTER_FORAGE[m.species_id];
+            const feedingPatch = ECOLOGY_FOOD_PATCHES[feedingId];
+            const feedingStock = ensureEcologyFood()[feedingId];
+            if (!feedingDef || !feedingPatch || !feedingStock || feedingStock.stock <= 0) {
+              m.forage_target_patch_id = null; m.forage_progress = 0;
+              m.target_food_patch_id = null; m.food_path = []; m.waypoint = null;
+            } else if (Math.hypot(feedingPatch.x-m.x,feedingPatch.z-m.z) <= 1.5) {
+              m.forage_progress = Math.min(feedingDef.duration, m.forage_progress + dt);
+              if (m.forage_progress >= feedingDef.duration) {
+                feedingStock.stock = Math.max(0, feedingStock.stock - 1);
+                m.forage_count += 1; m.last_forage_tick = db.world.tick;
+                m.last_forage_resource = feedingDef.resource;
+                m.forage_target_patch_id = null; m.forage_progress = 0;
+                m.target_food_patch_id = null; m.food_path = []; m.waypoint = null;
+                events.push({ type:'forage', monster_id:m.monster_id, resource:feedingDef.resource,
+                  terrain:feedingDef.terrain, patch_id:feedingId, patch_name:feedingPatch.name,
+                  patch_x:feedingPatch.x, patch_z:feedingPatch.z, patch_stock:feedingStock.stock,
+                  patch_max:feedingStock.max, count:m.forage_count,
+                  weather_hint:ecologyWeatherForSpecies(m.species_id).hint });
+                if (feedingStock.stock <= 0) {
+                  const next = chooseFoodPatch(m, feedingDef, ensureEcologyFood());
+                  events.push({ type:'forage_depleted', monster_id:m.monster_id, patch_id:feedingId,
+                    patch_name:feedingPatch.name, resource:feedingDef.resource, terrain:feedingDef.terrain,
+                    next_patch_id:next?.id || null });
+                  if (next) {
+                    m.target_food_patch_id = next.id; m.food_path = next.path;
+                    m.waypoint = next.path[0] || { x:next.def.x, z:next.def.z };
+                  } else {
+                    m.food_retry_tick = db.world.tick + 24; setMonsterState(m,'roam');
+                  }
+                }
+              }
+            } else {
+              m.forage_target_patch_id = null; m.forage_progress = 0;
+              m.target_food_patch_id = null; m.waypoint = null;
+            }
+          } else if (m.current_state === 'forage' && db.world.tick >= m.food_retry_tick) {
             const foodDef = MONSTER_FORAGE[m.species_id];
             const foodState = ensureEcologyFood();
             const currentTarget = m.target_food_patch_id && ECOLOGY_FOOD_PATCHES[m.target_food_patch_id]
@@ -3254,31 +3294,14 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
               : chooseFoodPatch(m, foodDef, foodState);
             if (target && !target.path) target = chooseFoodPatch(m, foodDef, foodState);
             if (target && Math.hypot(target.def.x-m.x,target.def.z-m.z) <= 1.5) {
-              target.state.stock = Math.max(0, target.state.stock - 1);
-              m.forage_count += 1;
-              m.last_forage_tick = db.world.tick;
-              m.last_forage_resource = foodDef.resource;
-              m.target_food_patch_id = null;
+              m.forage_target_patch_id = target.id;
+              m.forage_progress = 0;
+              m.target_food_patch_id = target.id;
               m.food_path = [];
-              events.push({ type:'forage', monster_id:m.monster_id, resource:foodDef.resource, terrain:foodDef.terrain,
-                patch_id:target.id, patch_name:target.def.name, patch_x:target.def.x, patch_z:target.def.z,
-                patch_stock:target.state.stock, patch_max:target.state.max, count:m.forage_count,
-                weather_hint:ecologyWeatherForSpecies(m.species_id).hint });
-              m.waypoint = null; // 完成一次觅食后离开资源点，避免每秒重复消耗同一库存。
-              if (target.state.stock <= 0) {
-                const next = chooseFoodPatch(m, foodDef, foodState);
-                events.push({ type:'forage_depleted', monster_id:m.monster_id, patch_id:target.id,
-                  patch_name:target.def.name, resource:foodDef.resource, terrain:foodDef.terrain,
-                  next_patch_id:next?.id || null });
-                if (next) {
-                  m.target_food_patch_id = next.id;
-                  m.food_path = next.path;
-                  m.waypoint = next.path[0] || { x:next.def.x, z:next.def.z };
-                } else {
-                  m.food_retry_tick = db.world.tick + 24;
-                  setMonsterState(m, 'roam');
-                }
-              }
+              m.waypoint = null;
+              events.push({ type:'forage_start', monster_id:m.monster_id, resource:foodDef.resource,
+                terrain:foodDef.terrain, patch_id:target.id, patch_name:target.def.name,
+                duration:foodDef.duration, weather_hint:ecologyWeatherForSpecies(m.species_id).hint });
             } else if (target) {
               m.target_food_patch_id = target.id;
               m.food_path = target.path;
@@ -3308,8 +3331,16 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
             }
           }
         }
-        const pace = (m.current_state === 'forage' ? profile.speed * 0.72 : profile.speed) * weatherProfile.speed;
-        moveMonsterToward(m, m.waypoint.x, m.waypoint.z, def.movement_speed * pace, dt);
+        if (!m.forage_target_patch_id) {
+          if (!m.waypoint) {
+            const a = hash01(c.id+'|'+m.monster_id+'|'+db.world.tick+'|'+m.defeated_count+'|feed') * Math.PI * 2;
+            const r = profile.min + hash01(m.monster_id+'|roam|'+Math.floor(m.x)+'|'+db.world.tick) * (profile.max - profile.min);
+            m.waypoint = { x:m.home_x + Math.sin(a) * r, z:m.home_z + Math.cos(a) * r };
+            if (monsterBlocked(m.waypoint.x,m.waypoint.z,def)) m.waypoint = { x:m.home_x, z:m.home_z };
+          }
+          const pace = (m.current_state === 'forage' ? profile.speed * 0.72 : profile.speed) * weatherProfile.speed;
+          moveMonsterToward(m, m.waypoint.x, m.waypoint.z, def.movement_speed * pace, dt);
+        }
       }
     }
     // 领地相遇在完整移动步进后统一判定，避免遍历顺序导致同一对妖兽重复触发。
@@ -3337,7 +3368,7 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
         outcome:preyLike?'驱赶':'领地对峙', note:aggressorDef.monster_name+'与'+rivalDef.monster_name+'发生领地冲突' });
     }
     // NPC只会记住自己现场附近发生的生态事件；知识和共同记忆均按角色/NPC分别保存。
-    const ecologyWitnessTypes = new Set(['forage','forage_depleted','seek_water','drink_start','drink','territory_encounter','territory_clash','alert','flee']);
+    const ecologyWitnessTypes = new Set(['forage_start','forage','forage_depleted','seek_water','drink_start','drink','territory_encounter','territory_clash','alert','flee']);
     for (const event of events) {
       if (!ecologyWitnessTypes.has(event.type)) continue;
       const sourceMonster=e.monsters[event.monster_id];
@@ -3365,7 +3396,8 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
       current_state:m.current_state, dist: dist === null ? null : +dist.toFixed(1),
       known_level:m.known_level, visual:def.visual, collision_r:def.visual.collision_r,
       weather_behavior:ecologyWeatherForSpecies(m.species_id).hint,
-      hydration:Math.round(m.hydration), water_target:m.target_water_id ? ECOLOGY_WATER_POINTS[m.target_water_id]?.name || null : null,
+      hydration:Math.round(m.hydration), forage_progress:+(m.forage_progress||0).toFixed(2), forage_duration:MONSTER_FORAGE[m.species_id]?.duration||0,
+      forage_target_patch_id:m.forage_target_patch_id||null, water_target:m.target_water_id ? ECOLOGY_WATER_POINTS[m.target_water_id]?.name || null : null,
       water_route_remaining:Array.isArray(m.water_path) ? m.water_path.length : 0,
       forage_target:m.target_food_patch_id ? ECOLOGY_FOOD_PATCHES[m.target_food_patch_id]?.name || null : null,
       forage_route_remaining:Array.isArray(m.food_path) ? m.food_path.length : 0,
