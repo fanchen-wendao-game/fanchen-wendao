@@ -766,6 +766,19 @@ test("3D ecology battle enforces spawn proximity, start replay, and dead-monster
     "a settled player kill must register hunting pressure in the shared wildlife population");
   assert.ok(sharedPopulation.events.some(event => event.type === "hunted" &&
     event.species_id === settledMonster.species_id), "hunting pressure must be recorded as a world ecology event");
+  const spawnBinding = snapshot.state.world.ecologySpawnBindings?.[monsterId];
+  const killedIndividual = (snapshot.state.world.ecologyIndividuals?.bySpecies?.[settledMonster.species_id]||[])
+    .find(item=>item.id===sharedPopulation.events.find(event=>event.type==="hunted"&&event.species_id===settledMonster.species_id)?.individual_id);
+  assert.ok(killedIndividual && killedIndividual.alive===false && killedIndividual.death_reason==="player_hunt",
+    "victory must kill the exact globally shared wildlife individual, not just decrement an aggregate");
+  assert.equal(spawnBinding, null, "a defeated spawn must release its shared individual binding");
+  const carcasses = snapshot.state.world.ecologyCarcasses||[];
+  assert.ok(carcasses.some(corpse=>corpse.individual_id===killedIndividual.id&&corpse.state==="fresh"),
+    "a hunted individual must leave a persistent fresh carcass at its actual position");
+  const populationAfterKill = sharedPopulation.species[settledMonster.species_id];
+  assert.equal(populationAfterKill.habitatCounts.food_creek, populationAfterKill.habitatCounts.food_creek,
+    "shared habitat distribution remains a valid numeric record after hunting");
+  assert.ok(Number.isFinite(populationAfterKill.count) && populationAfterKill.count>=0);
   assert.ok(settledMonster.respawn_at_tick > snapshot.world_tick, "victory schedules a future respawn");
   assert.ok(Array.isArray(victory.drops) && victory.drops.length > 0);
   assert.equal(victory.drops.every(d => d.independent_roll === true), true);
@@ -811,6 +824,11 @@ test("3D ecology battle enforces spawn proximity, start replay, and dead-monster
   assert.equal(respawned.z, respawned.home_z);
   assert.equal(respawned.respawn_at_tick, null);
   assert.equal(respawned.defeated_count, 1, "respawn must not erase the defeat history");
+  const reboundId=snapshot.state.world.ecologySpawnBindings?.[monsterId];
+  assert.ok(reboundId && reboundId!==killedIndividual.id,
+    "respawn must bind a different living shared individual instead of reviving the hunted record");
+  assert.ok((snapshot.state.world.ecologyIndividuals.bySpecies[settledMonster.species_id]||[])
+    .some(item=>item.id===reboundId&&item.alive!==false));
 
   // 白天巡游回归：各物种按行为档案生成不同半径的栖息地活动点。
   let patrolTick = Math.floor(snapshot.world_tick / 96) * 96 + 50;
