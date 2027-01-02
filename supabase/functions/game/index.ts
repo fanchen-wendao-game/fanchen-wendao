@@ -2960,7 +2960,7 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
           x:sp.x, z:sp.z, home_x:sp.x, home_z:sp.z, heading:0, hp:def.attributes.hp, maxHp:def.attributes.hp,
           alert:0, aggro:false, known_level:0, observed:false, identified:false,
           defeated_count:0, last_outcome:null, respawn_at_tick:null, waypoint:null, state_since_tick:db.world.tick,
-          hydration:100, target_water_id:null, water_path:[], drink_progress:0, last_drink_tick:null };
+          hydration:100, satiety:100, survival_stage:0, target_water_id:null, water_path:[], drink_progress:0, last_drink_tick:null };
       }
       // 旧版本存档可能缺字段或残留未知状态；只修复结构异常，不重置有效的生态进度。
       const m = e.monsters[sp.monster_id];
@@ -2998,6 +2998,8 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
       m.food_retry_tick = Number.isFinite(m.food_retry_tick) ? m.food_retry_tick : 0;
       m.food_path = Array.isArray(m.food_path) ? m.food_path.filter(p => Number.isFinite(p?.x) && Number.isFinite(p?.z)).slice(0,120) : [];
       m.hydration = Number.isFinite(m.hydration) ? Math.max(0,Math.min(100,m.hydration)) : 100;
+      m.satiety = Number.isFinite(m.satiety) ? Math.max(0,Math.min(100,m.satiety)) : 100;
+      m.survival_stage = Number.isFinite(m.survival_stage) ? Math.max(0,Math.min(2,Math.floor(m.survival_stage))) : 0;
       m.target_water_id = typeof m.target_water_id === 'string' && ECOLOGY_WATER_POINTS[m.target_water_id] ? m.target_water_id : null;
       m.water_path = Array.isArray(m.water_path) ? m.water_path.filter(p => Number.isFinite(p?.x) && Number.isFinite(p?.z)).slice(0,120) : [];
       m.drink_progress = Number.isFinite(m.drink_progress) ? Math.max(0,Math.min(3,m.drink_progress)) : 0;
@@ -3225,6 +3227,31 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
           }
         }
       }
+      // 生存需求：食物消耗按服务端时间推进；低饱食度会优先触发觅食，不能由客户端dt加速。
+      if (!m.aggro && !['flee','return','dead','gone','drink','seek_water','hunt_stalk','hunt_chase','hunt_pounce'].includes(m.current_state)) {
+        m.satiety = Math.max(0, m.satiety - dt * 0.035);
+        if (m.satiety <= 28 && m.current_state !== 'forage') {
+          setMonsterState(m, 'forage'); m.food_retry_tick = Math.min(m.food_retry_tick || 0, db.world.tick);
+          events.push({ type:'hunger_seek_food', monster_id:m.monster_id, x:m.x, z:m.z, satiety:Math.round(m.satiety), note:'饥饿促使妖兽寻找食物' });
+        }
+      }
+      // 长期缺水/缺食才造成自然损伤；不是随机扣血，也不覆盖战斗中的伤害结算。
+      const survivalStage = m.hydration <= 5 || m.satiety <= 5 ? 2 : m.hydration <= 15 || m.satiety <= 15 ? 1 : 0;
+      if (!m.aggro && !['flee','return','dead','gone','drink','seek_water','hunt_stalk','hunt_chase','hunt_pounce'].includes(m.current_state)) {
+        if (survivalStage > 0) {
+          m.hp = Math.max(0, m.hp - dt * (survivalStage === 2 ? 0.22 : 0.08));
+          if (survivalStage > m.survival_stage) events.push({ type:'natural_injury', monster_id:m.monster_id, x:m.x, z:m.z,
+            stage:survivalStage, note:survivalStage === 2 ? '长期缺水或缺食，妖兽已极度虚弱' : '妖兽因补给不足开始虚弱' });
+        }
+        m.survival_stage = survivalStage;
+        if (m.hp <= 0) {
+          m.aggro = false; m.respawn_at_tick = db.world.tick + def.respawn_rule.ticks;
+          setMonsterState(m, 'dead');
+          events.push({ type:'natural_death', monster_id:m.monster_id, x:m.x, z:m.z,
+            respawn_at_tick:m.respawn_at_tick, note:'妖兽因长期缺乏生存补给而自然死亡' });
+          continue;
+        }
+      }
       // 玩家接近会打断进食，已消耗的共享库存不会提前扣除。
       if (m.forage_target_patch_id && playerPos && distP <= def.alert_range) {
         const patch=ECOLOGY_FOOD_PATCHES[m.forage_target_patch_id];
@@ -3306,6 +3333,7 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
         m.drink_progress = Math.min(3,m.drink_progress + dt);
         if (m.drink_progress >= 3) {
           m.hydration=100; m.last_drink_tick=db.world.tick; m.drink_progress=0;
+          m.survival_stage = m.satiety <= 15 ? 1 : 0;
           const water=ECOLOGY_WATER_POINTS[m.target_water_id];
           events.push({ type:'drink', monster_id:m.monster_id, water_id:m.target_water_id,
             water_name:water?.name || '水源', hydration:m.hydration });
@@ -3339,6 +3367,7 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
               if (m.forage_progress >= feedingDef.duration) {
                 feedingStock.stock = Math.max(0, feedingStock.stock - 1);
                 m.forage_count += 1; m.last_forage_tick = db.world.tick;
+                m.satiety = Math.min(100, m.satiety + 38); m.survival_stage = m.hydration <= 15 ? 1 : 0;
                 m.last_forage_resource = feedingDef.resource;
                 m.food_retry_tick = db.world.tick + 6; // 进食后消化/休整，避免连续数秒反复吞食同一资源点。
                 m.forage_target_patch_id = null; m.forage_progress = 0;
@@ -3556,7 +3585,7 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
         outcome:preyLike?'驱赶':'领地对峙', note:aggressorDef.monster_name+'与'+rivalDef.monster_name+'发生领地冲突' });
     }
     // NPC只会记住自己现场附近发生的生态事件；知识和共同记忆均按角色/NPC分别保存。
-    const ecologyWitnessTypes = new Set(['hunt_spotted','hunt_stalk','hunt_chase','hunt_lost','prey_alert','predation_kill','predation_escape','forage_start','forage_interrupted','forage','forage_depleted','seek_water','drink_start','drink','territory_encounter','territory_clash','alert','flee']);
+    const ecologyWitnessTypes = new Set(['hunt_spotted','hunt_stalk','hunt_chase','hunt_lost','prey_alert','predation_kill','predation_escape','forage_start','forage_interrupted','forage','forage_depleted','seek_water','drink_start','drink','territory_encounter','territory_clash','alert','flee','hunger_seek_food','natural_injury','natural_death']);
     for (const event of events) {
       if (!ecologyWitnessTypes.has(event.type)) continue;
       const sourceMonster=e.monsters[event.monster_id];
@@ -3565,7 +3594,7 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
       const title=['hunt_spotted','hunt_stalk','hunt_chase','hunt_lost','prey_alert','predation_kill','predation_escape'].includes(event.type)?'妖兽捕食':
         event.type==='territory_encounter'?'妖兽领地冲突':event.type==='territory_clash'?'妖兽领地对峙':
         event.type==='forage_start'||event.type==='forage_interrupted'||event.type==='forage'||event.type==='forage_depleted'?'妖兽觅食':event.type==='seek_water'||event.type==='drink_start'||event.type==='drink'?'妖兽饮水':
-        event.type==='flee'?'妖兽受惊逃离':'妖兽警戒';
+        event.type==='flee'?'妖兽受惊逃离':event.type==='hunger_seek_food'?'妖兽觅食':event.type==='natural_injury'||event.type==='natural_death'?'妖兽生存危机':'妖兽警戒';
       const species=sourceMonster?MONSTER_SPECIES[sourceMonster.species_id]?.monster_name:'妖兽';
       const factText=(species||'妖兽')+'在'+title+'（'+(event.note||event.outcome||event.resource||event.water_name||'生态活动')+'）。';
       const nearby=Object.entries(NPC_POS_3D).map(([pid,p])=>({pid,p,distance:Math.hypot(p.x-ex,p.z-ez)}));
@@ -3605,7 +3634,7 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
       current_state:m.current_state, dist: dist === null ? null : +dist.toFixed(1),
       known_level:m.known_level, visual:def.visual, collision_r:def.visual.collision_r,
       weather_behavior:ecologyWeatherForSpecies(m.species_id).hint,
-      hydration:Math.round(m.hydration), forage_progress:+(m.forage_progress||0).toFixed(2), forage_duration:MONSTER_FORAGE[m.species_id]?.duration||0,
+      hydration:Math.round(m.hydration), satiety:Math.round(m.satiety), survival_stage:m.survival_stage, forage_progress:+(m.forage_progress||0).toFixed(2), forage_duration:MONSTER_FORAGE[m.species_id]?.duration||0,
       forage_target_patch_id:m.forage_target_patch_id||null, water_target:m.target_water_id ? ECOLOGY_WATER_POINTS[m.target_water_id]?.name || null : null,
       water_route_remaining:Array.isArray(m.water_path) ? m.water_path.length : 0,
       forage_target:m.target_food_patch_id ? ECOLOGY_FOOD_PATCHES[m.target_food_patch_id]?.name || null : null,
