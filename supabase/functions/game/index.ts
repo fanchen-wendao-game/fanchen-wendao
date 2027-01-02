@@ -2585,6 +2585,12 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
       depends_on:[], unlock_conditions:[{ type:'flag_any', flags:['beast_resolved_defeated','beast_resolved_avoided','beast_resolved_defeated_player'] }],
       fail_conditions:[], alternatives:[], reward:{ dynamic:'by_resolution' },
       auto_travel:true, auto_complete:false, repeatable:false, version:1 },
+    { task_id:'task_ecology_predation_report', category:'commission', kind:'optional', title:'林间捕食的踪迹', giver:'person_shen_yanshu',
+      summary:'你在野外见到妖兽捕食。沈砚叔想知道是哪种妖兽、猎物是否受伤，以及附近是否还安全。',
+      objectives:[{ objective_id:'obj_report_predation', type:'interact_confirm', text:'回村向沈砚叔报告捕食见闻', target:{ place_id:'site_shixi', person_id:'person_shen_yanshu', x:-14, z:1.5, radius:3.6 } }],
+      depends_on:[], unlock_conditions:[{ type:'flag_any', flags:['ecology_predation_seen'] }],
+      fail_conditions:[], alternatives:[], reward:{ copper:24, relationship:{ person_id:'person_shen_yanshu', closeness:2, trust:3 } },
+      auto_travel:true, auto_complete:false, repeatable:false, version:1 },
   ];
   const STORY_TASK_BY_ID = Object.fromEntries(STORY_TASKS.map(t => [t.task_id, t]));
   const TASK_TRANSITIONS = { locked:['available','missed'], available:['active','missed','failed'],
@@ -3580,6 +3586,14 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
       }
     }
     spreadEcologyRumors(c);
+    if (playerPos && events.some(event=>
+      ['predation_kill','predation_escape'].includes(event.type) &&
+      Number.isFinite(event.x) && Number.isFinite(event.z) &&
+      Math.hypot(playerPos.x-event.x,playerPos.z-event.z)<=24)) {
+      const story=ensureStory(c);
+      story.flags.ecology_predation_seen ||= db.world.tick;
+      refreshStoryUnlocks(c);
+    }
     return events;
   }
   // 信息分层：未观察只给轮廓/踪迹；观察到物种与境界带；辨识后才给属性/技能/掉落提示
