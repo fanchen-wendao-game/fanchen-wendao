@@ -1984,6 +1984,7 @@ function updateEcologyFoodPatches(patches) {
   }
 }
 const ambientWildlifeMeshes = new Map(); // population-backed, non-interactive ambient wildlife
+const ambientCarcassMeshes = new Map(); // world-shared carcass remains, keyed by global individual ID
 const AMBIENT_WILDLIFE_LIMIT = 18;
 function wildlifeStableUnit(value) {
   let h=2166136261;
@@ -2031,7 +2032,7 @@ function syncAmbientWildlife(population, foodPatches) {
       group.position.set(def.homeX,heightAt(def.homeX,def.homeZ),def.homeZ);
       group.userData.ambientWildlife=true;
       scene.add(group);
-      entry={...def,group,phase:wildlifeStableUnit(id+':phase')*Math.PI*2};
+      entry={...def,group,phase:wildlifeStableUnit(id+':phase')*Math.PI*2,radius:1.2+wildlifeStableUnit(id+':radius')*2.4};
       ambientWildlifeMeshes.set(id,entry);
     } else {
       entry.homeX=def.homeX;entry.homeZ=def.homeZ;entry.parentId=def.parentId;
@@ -2068,12 +2069,44 @@ function updateAmbientWildlife(dt, now) {
     entry.group.visible=playerDistance<54;
   }
 }
+function syncEcologyCarcasses(carcasses) {
+  const wanted=new Map((Array.isArray(carcasses)?carcasses:[])
+    .filter(item=>item&&item.state!=='decayed'&&Number.isFinite(item.x)&&Number.isFinite(item.z))
+    .map(item=>[item.individual_id||item.id,item]));
+  for(const [id,entry] of ambientCarcassMeshes) {
+    if(!wanted.has(id)){scene.remove(entry.group);entry.group.traverse(node=>{
+      if(node.isMesh){node.geometry?.dispose();if(node.material)node.material.dispose();}
+    });ambientCarcassMeshes.delete(id);}
+  }
+  for(const [id,corpse] of wanted) {
+    let entry=ambientCarcassMeshes.get(id);
+    if(!entry) {
+      const group=new THREE.Group();
+      const body=new THREE.Mesh(new THREE.SphereGeometry(0.42,7,5),
+        new THREE.MeshStandardMaterial({color:0x66584a,roughness:1}));
+      body.scale.set(1.45,0.48,0.72); body.position.y=0.24; group.add(body);
+      const boneMat=new THREE.MeshStandardMaterial({color:0xb8aa8b,roughness:1});
+      for(let n=0;n<2;n++) {
+        const bone=new THREE.Mesh(new THREE.CylinderGeometry(0.045,0.06,0.72,5),boneMat.clone());
+        bone.rotation.z=Math.PI/2+(n?0.18:-0.18); bone.position.set(0.02,0.18,n?0.24:-0.24); group.add(bone);
+      }
+      group.userData.ecologyCarcass=true; scene.add(group);
+      entry={group,state:corpse.state};ambientCarcassMeshes.set(id,entry);
+    }
+    entry.state=corpse.state;
+    entry.group.position.set(corpse.x,heightAt(corpse.x,corpse.z)+0.03,corpse.z);
+    entry.group.rotation.y=wildlifeStableUnit(id)*Math.PI*2;
+    entry.group.visible=Math.hypot(player.x-corpse.x,player.z-corpse.z)<48;
+    entry.group.scale.setScalar(corpse.state==='fresh'?1:0.78);
+  }
+}
 function applyEcology(eco) {
   if (!eco) return;
   ecologyState = eco;
   updateEcologyFoodPatches(eco.foodPatches);
   updateEcologyWaterPoints(eco.waterPoints);
   syncAmbientWildlife(eco.population,eco.foodPatches);
+  syncEcologyCarcasses(eco.population?.carcasses);
   const weatherSignature = (eco.foodWeather || []).map(item => item.name).join('、') || '常态天气';
   if (ecologyWeatherSignature !== null && ecologyWeatherSignature !== weatherSignature) {
     showToast(weatherSignature === '常态天气'
