@@ -3343,7 +3343,8 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
       output.push({id:item.id,species_id:item.species_id,habitat_id:item.habitat_id,sex:item.sex,
         age_days:item.age_days,life_stage:item.life_stage,parent_ids:item.parent_ids||[],mate_id:item.mate_id||null,
         pregnant:item.pregnant_until_day!==null,behavior_state:item.flee_until_day>=Math.floor(db.world.tick/96)?(item.behavior_state||'fleeing'):'normal',
-        threatened_by:item.threatened_by||null,satiety:Number.isFinite(item.satiety)?item.satiety:null,
+        flee_until_day:item.flee_until_day??null,threatened_by:item.threatened_by||null,
+        satiety:Number.isFinite(item.satiety)?item.satiety:null,
         x:+(patch.x+Math.cos(angle)*radius).toFixed(2),z:+(patch.z+Math.sin(angle)*radius).toFixed(2)});
     }
     return output;
