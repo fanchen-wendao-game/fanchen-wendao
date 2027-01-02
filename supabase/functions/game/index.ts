@@ -3265,6 +3265,17 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
             if (!feedingDef || !feedingPatch || !feedingStock || feedingStock.stock <= 0) {
               m.forage_target_patch_id = null; m.forage_progress = 0;
               m.target_food_patch_id = null; m.food_path = []; m.waypoint = null;
+              const next = feedingDef ? chooseFoodPatch(m,feedingDef,ensureEcologyFood()) : null;
+              if (next) {
+                m.target_food_patch_id=next.id; m.food_path=next.path;
+                m.waypoint=next.path[0] || {x:next.def.x,z:next.def.z};
+                events.push({type:'forage_depleted',monster_id:m.monster_id,patch_id:feedingId,
+                  patch_name:feedingPatch?.name || '食物带',resource:feedingDef.resource,
+                  terrain:feedingDef.terrain,next_patch_id:next.id});
+              } else {
+                m.food_retry_tick=db.world.tick+24;
+                setMonsterState(m,'roam');
+              }
             } else if (Math.hypot(feedingPatch.x-m.x,feedingPatch.z-m.z) <= 1.5) {
               m.forage_progress = Math.min(feedingDef.duration, m.forage_progress + dt);
               if (m.forage_progress >= feedingDef.duration) {
