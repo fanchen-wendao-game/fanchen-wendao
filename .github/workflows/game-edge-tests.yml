@@ -6,6 +6,7 @@ on:
     paths:
       - "supabase/functions/game/**"
       - "3d/main.js"
+      - "3d/index.html"
       - ".github/workflows/game-edge-tests.yml"
   pull_request:
     paths:
