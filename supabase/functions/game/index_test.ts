@@ -948,6 +948,15 @@ test("3D ecology battle enforces spawn proximity, start replay, and dead-monster
     "rain at the historical regeneration tick must increase creek food recovery from 3 to 4");
   assert.equal(snapshot.state.world.ecologyFood.food_slope.stock, 4,
     "without dry wind, the slope patch keeps its base regeneration rate");
+  const rainEcology = await handler({
+    method:"GET", pathname:"/ecology",
+    headers:{ "x-forwarded-for":"127.0.0.1", authorization:`Bearer ${token}` },
+    query:new URLSearchParams({ characterId:id })
+  });
+  assert.equal(rainEcology.status, 200, JSON.stringify(rainEcology.body));
+  assert.ok(rainEcology.body.ecology.foodWeather.some(event => event.id === "rain_shixi"));
+  assert.match(rainEcology.body.ecology.monsters.find(m => m.monster_id === "mon_xilin_creek_n").weather_behavior,
+    /溪滩觅食更活跃/, "rain must be reflected in creek-beast behavior and its public ecology view");
   snapshot.state.world.tick = 264;
   snapshot.world_tick = 264;
   snapshot.state.world.ecologyFood.food_slope.stock = 0;
@@ -956,6 +965,15 @@ test("3D ecology battle enforces spawn proximity, start replay, and dead-monster
   assert.equal(drySystems.status, 200, JSON.stringify(drySystems.body));
   assert.equal(snapshot.state.world.ecologyFood.food_slope.stock, 3,
     "dry wind at the historical regeneration tick must reduce slope recovery from 4 to 3");
+  const dryEcology = await handler({
+    method:"GET", pathname:"/ecology",
+    headers:{ "x-forwarded-for":"127.0.0.1", authorization:`Bearer ${token}` },
+    query:new URLSearchParams({ characterId:id })
+  });
+  assert.equal(dryEcology.status, 200, JSON.stringify(dryEcology.body));
+  assert.ok(dryEcology.body.ecology.foodWeather.some(event => event.id === "dry_wind"));
+  assert.match(dryEcology.body.ecology.monsters.find(m => m.monster_id === "mon_qingjiao_slope").weather_behavior,
+    /草坡觅食减少/, "dry wind must be reflected in herbivore behavior and its public ecology view");
 });
 
 
