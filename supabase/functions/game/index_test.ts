@@ -841,7 +841,6 @@ test("3D ecology battle defeat settles once without monster drops and survives r
   assert.equal(start.status, 200, JSON.stringify(start.body));
   const character = snapshot.state.characters[id];
   const monster = character.ecology.monsters[monsterId];
-  const def = MONSTER_SPECIES_FOR_TEST_PLACEHOLDER;
   const battle = character.ecology.battle3d;
   assert.ok(battle, "battle must be persisted before the defeat exchange");
   battle.player_hp = 1;
