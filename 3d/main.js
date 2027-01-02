@@ -1185,6 +1185,7 @@ function tryInteract(){
   const t=st.target;
   if(t.kind==='npc' && storyState){ const task=storyState.tasks.find(v=>['active','ready','available'].includes(v.state)&&v.objective?.target?.person_id===t.id);
     if(task){ pendingArrivalTask=task.task_id; confirmArrivalInteract(); return; } }
+  if(t.kind==='npc' && token && characterId){ openNpcTopicMenu(t.id,t.name); return; }
   const d=t.kind==='npc'?DIALOGUES[t.id]:t.dialogue;
   resetWorldInput(); dialogueOpen=true; talkingId=t.kind==='npc'?t.id:null;
   document.getElementById('dlgTitle').textContent=d.title;
@@ -1225,6 +1226,47 @@ async function api(path, body) {
     return { status: 0, j: { ok:false, error:c.message, errorKind:c.kind } };
   }
   return { status: r.status, j: await r.json().catch(() => ({})) };
+}
+async function openNpcTopicMenu(personId, npcName) {
+  if (!token || !characterId) { showToast('请先登录并选择角色'); return; }
+  const result = await api('/dialogue', { characterId, npc:personId, op:'topics' });
+  if (!result.j?.ok || !Array.isArray(result.j.topics)) {
+    showToast(result.j?.error || '人物话题读取失败');
+    return;
+  }
+  const topics = result.j.topics;
+  const available = topics.filter(topic => topic.available);
+  const locked = topics.filter(topic => !topic.available);
+  const lockedHtml = locked.length
+    ? '<details class="topic-locked"><summary>尚未解锁的话题（' + locked.length + '）</summary><ul>' +
+      locked.map(topic => '<li>' + escapeHtml(topic.title) + '：' + escapeHtml(topic.reason || '条件未满足') + '</li>').join('') +
+      '</ul></details>'
+    : '';
+  const relation = escapeHtml(result.j.relationshipStage || '陌路');
+  const body = '<p>与' + escapeHtml(npcName || result.j.npc?.name || '此人') + '的关系：' + relation + '。</p>' +
+    '<p class="note">选择一个话题交谈。人物记忆只包含此角色亲历或 NPC 实际目击的事情。</p>' + lockedHtml;
+  const choices = available.map(topic => ({ choice_id:topic.id, text:topic.title }));
+  choices.push({ choice_id:'close', text:'暂时告辞' });
+  openChoiceDialogue(npcName || '人物交谈', body, choices, async topicId => {
+    if (topicId === 'close') { closeDialogue(); return; }
+    const reply = await api('/dialogue', { characterId, npc:personId, topic:topicId });
+    if (!reply.j?.ok) {
+      closeDialogue();
+      showToast(reply.j?.error || '交谈未能完成');
+      return;
+    }
+    const line = reply.j.line || reply.j.textEntry?.text || '【文本待补】';
+    const memory = reply.j.memoryLine ? '<p class="note">共同记忆：' + escapeHtml(reply.j.memoryLine) + '</p>' : '';
+    const relationLine = '<p class="note">关系阶段：' + escapeHtml(reply.j.relationshipStage || '陌路') +
+      (reply.j.settled ? ' · 本次深谈已结算' : ' · 此话题此前已结算') + '</p>';
+    closeDialogue();
+    openChoiceDialogue(npcName || '人物交谈', '<p>「' + escapeHtml(line) + '」</p>' + memory + relationLine,
+      [{ choice_id:'back', text:'继续选择话题' }, { choice_id:'close', text:'结束交谈' }],
+      async action => {
+        closeDialogue();
+        if (action === 'back') await openNpcTopicMenu(personId, npcName);
+      });
+  });
 }
 async function loadStory() {
   // 每次重新读取前先清空旧角色状态，避免切换账号/角色时短暂显示上一个存档。
