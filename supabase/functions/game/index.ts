@@ -2806,13 +2806,15 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
 
   // ---------- 第四步：妖兽生态 + 3D战斗（复用 playerCombatStats/BEASTS/BEAST_SKILLS/掉落衰减/败北规则，不另起公式） ----------
   // 数值初始平衡待胡确认。生态状态按角色存档隔离（公共世界共享生态待世界实例层，当前不冒充多人共享）。
-  const MONSTER_STATES = ['rest','roam','forage','seek_water','drink','alert','territory_alert','detected','approach','attack','hurt','flee','dead','gone','return'];
+  const MONSTER_STATES = ['rest','roam','forage','seek_water','drink','alert','territory_alert','detected','approach','attack','hurt','flee','hunt_stalk','hunt_chase','hunt_pounce','dead','gone','return'];
   const MONSTER_TRANSITIONS = { rest:['roam','forage','seek_water','alert','detected','flee','hurt','dead'], roam:['forage','rest','seek_water','alert','territory_alert','detected','hurt','flee','dead'],
     forage:['roam','rest','seek_water','alert','territory_alert','detected','flee','hurt','dead'], seek_water:['drink','forage','roam','rest','alert','flee','hurt','dead'],
     drink:['seek_water','forage','rest','alert','flee','hurt','dead'], alert:['detected','roam','forage','seek_water','territory_alert','flee','hurt','dead'],
     territory_alert:['alert','roam','forage','flee','detected','hurt','dead'], detected:['approach','attack','flee','alert','return','dead'], approach:['attack','detected','flee','return','hurt','dead'],
     attack:['approach','hurt','flee','dead','return'], hurt:['attack','approach','flee','dead','return'],
-    flee:['return','roam','forage','dead'], return:['roam','forage','rest','seek_water','alert','dead'], dead:['gone'], gone:['roam','forage','rest'] };
+    flee:['return','roam','forage','dead'], hunt_stalk:['hunt_chase','hunt_pounce','forage','rest','seek_water','flee','dead','return'],
+    hunt_chase:['hunt_stalk','hunt_pounce','forage','rest','seek_water','flee','dead','return'],
+    hunt_pounce:['forage','rest','flee','dead','return'], return:['roam','forage','rest','seek_water','alert','dead'], dead:['gone'], gone:['roam','forage','rest'] };
   const SAFE_ZONE = { minX:-26, maxX:26, minZ:-24, maxZ:20 }; // 村庄安全区：高危险妖兽不入，追击到界脱战
   const inSafeZone = (x,z) => x>=SAFE_ZONE.minX && x<=SAFE_ZONE.maxX && z>=SAFE_ZONE.minZ && z<=SAFE_ZONE.maxZ;
   // 共享饮水点位：靠近溪岸/山泉，不把深水区当作可通行地面。
@@ -2884,6 +2886,8 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
     species_yehu: { species_id:'species_yehu', monster_name:'夜林枭', realm:'引灵', level:2,
       attributes:{ hp:48, atk:7, def:0, speed:5.6 }, skills:[{ name:'俯冲抓击', range:3, mult:1.1, effect:'leap', move:3, cooldown:3, desc:'自枝头俯冲' }],
       behavior_profile:'nocturnal', habitat_conditions:{ terrain:'后山密林' }, activity_period:'night',
+      predator_profile:{ prey_species:['species_huimao'], detection_range:34, attack_range:2.8, max_pursuit:38,
+        vulnerable_hp_ratio:0.8, base_success:0.56, hunger_threshold:58, satiation:8, cooldown_ticks:48 },
       alert_range:20, detection_range:13, attack_range:2.2, movement_speed:5.6, aggression_type:'defensive',
       flee_conditions:{ hpBelow:0.35, chance:0.55 }, reward_table:{ copper:35, reputation:1 },
       drop_table:[{ drop_id:'drop_yehu_feather', item_id:'枭羽', drop_probability:0.4, quantity_range:[1,2], condition:'victory', independent_roll:true, ownership_rule:'killer' }],
@@ -2942,6 +2946,13 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
       m.respawn_at_tick = Number.isFinite(m.respawn_at_tick) ? m.respawn_at_tick : null;
       m.state_since_tick = Number.isFinite(m.state_since_tick) ? m.state_since_tick : db.world.tick;
       m.forage_count = Number.isFinite(m.forage_count) ? Math.max(0, Math.floor(m.forage_count)) : 0;
+      m.stamina = Number.isFinite(m.stamina) ? Math.max(0,Math.min(100,m.stamina)) : 100;
+      m.predation_hunger = Number.isFinite(m.predation_hunger) ? Math.max(0,Math.min(100,m.predation_hunger)) : 0;
+      m.hunt_target_id = typeof m.hunt_target_id === 'string' ? m.hunt_target_id : null;
+      m.hunt_path = Array.isArray(m.hunt_path) ? m.hunt_path.filter(p=>Number.isFinite(p?.x)&&Number.isFinite(p?.z)).slice(0,120) : [];
+      m.hunt_cooldown_tick = Number.isFinite(m.hunt_cooldown_tick) ? m.hunt_cooldown_tick : 0;
+      m.hunt_attempts = Number.isFinite(m.hunt_attempts) ? Math.max(0,Math.floor(m.hunt_attempts)) : 0;
+      m.hunt_pounce_until_tick = Number.isFinite(m.hunt_pounce_until_tick) ? m.hunt_pounce_until_tick : 0;
       m.forage_target_patch_id = typeof m.forage_target_patch_id === 'string' && ECOLOGY_FOOD_PATCHES[m.forage_target_patch_id] ? m.forage_target_patch_id : null;
       m.forage_progress = Number.isFinite(m.forage_progress) ? Math.max(0, Math.min(10, m.forage_progress)) : 0;
       m.last_forage_tick = Number.isFinite(m.last_forage_tick) ? m.last_forage_tick : null;
@@ -2976,6 +2987,9 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
     if (next !== 'forage' && m.forage_target_patch_id) {
       m.forage_target_patch_id = null; m.forage_progress = 0;
       m.target_food_patch_id = null; m.food_path = [];
+    }
+    if (!['hunt_stalk','hunt_chase','hunt_pounce'].includes(next) && m.hunt_target_id) {
+      m.hunt_target_id = null; m.hunt_path = []; m.hunt_pounce_until_tick = 0;
     }
     m.current_state = next; m.state_since_tick = db.world.tick; return true;
   }
@@ -3076,6 +3090,11 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
     return { speed:1, forage:0, thirst:rain?0.06:dry?0.12:0.08, hint:null };
   }
   // 物种觅食档案：记录生态行为，不直接生成玩家物品，避免把动物觅食误算成玩家采集收益。
+  // 捕食关系是有方向的物种矩阵：只允许明确的捕食者捕食指定猎物，绝不把领地冲突当作捕食。
+  const PREDATION_RULES = {
+    species_yehu:{ prey_species:['species_huimao'], detection_range:34, attack_range:2.8, max_pursuit:38,
+      vulnerable_hp_ratio:0.8, base_success:0.56, hunger_threshold:58, satiation:8, cooldown_ticks:48 }
+  };
   const MONSTER_FORAGE = {
     species_xilin:{ resource:'溪虾与水草', terrain:'溪流浅滩', duration:3, patches:['food_creek','food_creek_south'] },
     species_huimao:{ resource:'林下菌果', terrain:'灌木与腐叶层', duration:4, patches:['food_forest','food_forest_west'] },
@@ -3153,12 +3172,12 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
       const weatherProfile = ecologyWeatherForSpecies(m.species_id);
       // 昼夜休息只冻结日常游荡；逃跑和返巢属于已触发的生态行为，不应因进入休息时段而卡住。
       if (!active && !m.aggro && m.hydration > 25 && distP > def.detection_range
-        && !['flee','return','seek_water','drink'].includes(m.current_state)) {
+        && !['flee','return','seek_water','drink','hunt_stalk','hunt_chase','hunt_pounce'].includes(m.current_state)) {
         setMonsterState(m, 'rest'); continue;
       } // 休息中被接近会惊醒
       if (m.current_state === 'rest') setMonsterState(m, 'forage');
       // 饮水需求按服务端dt持续累积；战斗/追逃期间不强制打断，脱离危险后再寻找最近可达水源。
-      if (!m.aggro && !['flee','return','dead','gone','drink','seek_water'].includes(m.current_state)) {
+      if (!m.aggro && !['flee','return','dead','gone','drink','seek_water','hunt_stalk','hunt_chase','hunt_pounce'].includes(m.current_state)) {
         m.hydration = Math.max(0, m.hydration - dt * weatherProfile.thirst);
         if (m.hydration <= 25) {
           const water = chooseWaterPoint(m);
@@ -3205,7 +3224,8 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
         const threatZ = Number.isFinite(m.flee_from_z) ? m.flee_from_z : playerPos.z;
         const threatDistance = Math.hypot(m.x - threatX, m.z - threatZ);
         const fx = m.x + (m.x - threatX), fz = m.z + (m.z - threatZ);
-        moveMonsterToward(m, fx, fz, def.movement_speed * 1.25, dt);
+        m.stamina = Math.max(0,m.stamina - dt * 7);
+        moveMonsterToward(m, fx, fz, def.movement_speed * (m.stamina < 18 ? 0.72 : 1.25), dt);
         if (threatDistance > 14) {
           m.flee_from_x = null; m.flee_from_z = null;
           if (!playerPos || distP > def.alert_range + 10) setMonsterState(m, 'return');
@@ -3215,6 +3235,8 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
         else moveMonsterToward(m, playerPos.x, playerPos.z, def.movement_speed, dt);
       } else if (m.current_state === 'attack' && playerPos && distP > def.attack_range + 1.5) {
         setMonsterState(m, 'approach');
+      } else if (m.current_state === 'rest') {
+        m.stamina = Math.min(100,m.stamina + dt * 4);
       } else if (m.current_state === 'return') {
         if (distHome < 1.5) { m.hp = Math.min(m.maxHp, m.hp + Math.ceil(m.maxHp * 0.25)); setMonsterState(m, 'forage'); }
         else moveMonsterToward(m, m.home_x, m.home_z, def.movement_speed, dt);
@@ -3365,10 +3387,117 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
         }
       }
     }
+    // 捕食系统：只有物种矩阵允许的捕食者才能追猎；寻路、追逐、扑击和结算均由服务端权威执行。
+    for (const predatorSpawn of MONSTER_SPAWNS) {
+      const predator=e.monsters[predatorSpawn.monster_id], predatorDef=MONSTER_SPECIES[predatorSpawn.species_id];
+      const rule=PREDATION_RULES[predatorSpawn.species_id];
+      if (!rule || !predator || ['dead','gone'].includes(predator.current_state)) continue;
+      const active=predatorDef.activity_period==='night'?isNightTick():!isNightTick();
+      if (!active && !['hunt_stalk','hunt_chase','hunt_pounce'].includes(predator.current_state)) continue;
+      predator.predation_hunger=Math.min(100,(predator.predation_hunger||0)+dt*0.12);
+      if (predator.current_state==='hunt_pounce') {
+        if (db.world.tick >= (predator.hunt_pounce_until_tick||0)) {
+          predator.hunt_target_id=null; predator.hunt_path=[]; predator.hunt_pounce_until_tick=0;
+          setMonsterState(predator,active?'forage':'rest');
+        }
+        continue;
+      }
+      if (!['hunt_stalk','hunt_chase'].includes(predator.current_state)) {
+        if (predator.predation_hunger < rule.hunger_threshold || db.world.tick < predator.hunt_cooldown_tick) continue;
+        const candidates=MONSTER_SPAWNS.filter(preySpawn=>rule.prey_species.includes(preySpawn.species_id))
+          .map(preySpawn=>{
+            const prey=e.monsters[preySpawn.monster_id], preyDef=MONSTER_SPECIES[preySpawn.species_id];
+            if (!prey || ['dead','gone','flee','return','hunt_stalk','hunt_chase','hunt_pounce'].includes(prey.current_state)) return null;
+            if (prey.hp/prey.maxHp > rule.vulnerable_hp_ratio) return null;
+            const distance=Math.hypot(prey.x-predator.x,prey.z-predator.z);
+            if (distance>rule.max_pursuit) return null;
+            const path=findMonsterFoodPath(predator.x,predator.z,prey.x,prey.z,predatorDef);
+            return path ? {prey,preyDef,path,distance} : null;
+          }).filter(Boolean).sort((a,b)=>a.distance-b.distance);
+        const selected=candidates[0];
+        if (!selected) continue;
+        predator.hunt_target_id=selected.prey.monster_id;
+        predator.hunt_path=selected.path;
+        predator.hunt_attempts=Number(predator.hunt_attempts||0);
+        setMonsterState(predator,'hunt_stalk');
+        events.push({type:'hunt_spotted',monster_id:predator.monster_id,prey_id:selected.prey.monster_id,
+          x:predator.x,z:predator.z,prey_x:selected.prey.x,prey_z:selected.prey.z,
+          note:predatorDef.monster_name+'发现受伤的'+selected.preyDef.monster_name});
+      }
+      const prey=predator.hunt_target_id?e.monsters[predator.hunt_target_id]:null;
+      const preyDef=prey?MONSTER_SPECIES[prey.species_id]:null;
+      if (!prey || !preyDef || ['dead','gone'].includes(prey.current_state) ||
+        Math.hypot(prey.x-predator.x,prey.z-predator.z)>rule.max_pursuit) {
+        const lostId=predator.hunt_target_id;
+        predator.hunt_target_id=null; predator.hunt_path=[];
+        predator.hunt_cooldown_tick=db.world.tick+12;
+        setMonsterState(predator,'forage');
+        events.push({type:'hunt_lost',monster_id:predator.monster_id,prey_id:lostId,x:predator.x,z:predator.z});
+        continue;
+      }
+      const distance=Math.hypot(prey.x-predator.x,prey.z-predator.z);
+      if (distance<=rule.attack_range) {
+        setMonsterState(predator,'hunt_pounce');
+        predator.hunt_pounce_until_tick=db.world.tick+1;
+        predator.hunt_attempts+=1;
+        const hpRatio=prey.hp/prey.maxHp;
+        const speedEdge=(predatorDef.movement_speed-preyDef.movement_speed)*0.055;
+        const exhaustion=(1-(prey.stamina??100)/100)*0.14;
+        const successChance=Math.max(0.18,Math.min(0.9,rule.base_success+speedEdge+(1-hpRatio)*0.34+exhaustion));
+        const roll=hash01(c.id+'|predation|'+predator.monster_id+'|'+prey.monster_id+'|'+db.world.tick+'|'+predator.hunt_attempts);
+        if (roll<successChance) {
+          prey.hp=0; prey.aggro=false; prey.respawn_at_tick=db.world.tick+preyDef.respawn_rule.ticks;
+          setMonsterState(prey,'dead');
+          predator.predation_hunger=Math.max(0,predator.predation_hunger-rule.satiation);
+          predator.hunt_cooldown_tick=db.world.tick+rule.cooldown_ticks;
+          events.push({type:'predation_kill',monster_id:predator.monster_id,prey_id:prey.monster_id,
+            x:predator.x,z:predator.z,prey_x:prey.x,prey_z:prey.z,
+            prey_name:preyDef.monster_name,respawn_at_tick:prey.respawn_at_tick,
+            note:predatorDef.monster_name+'捕食了'+preyDef.monster_name});
+        } else {
+          prey.hp=Math.max(1,prey.hp-Math.max(2,Math.ceil(prey.maxHp*0.08)));
+          prey.flee_from_x=predator.x; prey.flee_from_z=predator.z;
+          setMonsterState(prey,'flee');
+          predator.predation_hunger=Math.max(35,predator.predation_hunger-8);
+          predator.hunt_cooldown_tick=db.world.tick+Math.max(12,Math.floor(rule.cooldown_ticks/2));
+          events.push({type:'predation_escape',monster_id:predator.monster_id,prey_id:prey.monster_id,
+            x:predator.x,z:predator.z,prey_x:prey.x,prey_z:prey.z,prey_name:preyDef.monster_name,
+            note:preyDef.monster_name+'挣脱了'+predatorDef.monster_name+'的扑击'});
+        }
+        predator.hunt_target_id=null; predator.hunt_path=[];
+        continue;
+      }
+      if (distance<=Math.max(7,rule.attack_range*2.6)) {
+        if (predator.current_state!=='hunt_chase') setMonsterState(predator,'hunt_chase');
+        if (prey.current_state!=='flee' && distance<=preyDef.detection_range) {
+          prey.flee_from_x=predator.x; prey.flee_from_z=predator.z;
+          setMonsterState(prey,'flee');
+          events.push({type:'prey_alert',monster_id:predator.monster_id,prey_id:prey.monster_id,
+            x:predator.x,z:predator.z,prey_x:prey.x,prey_z:prey.z});
+        }
+      } else if (predator.current_state!=='hunt_stalk') setMonsterState(predator,'hunt_stalk');
+      const route=findMonsterFoodPath(predator.x,predator.z,prey.x,prey.z,predatorDef);
+      if (!route || route.length>120) {
+        predator.hunt_target_id=null; predator.hunt_path=[]; predator.hunt_cooldown_tick=db.world.tick+12;
+        setMonsterState(predator,'forage');
+        events.push({type:'hunt_lost',monster_id:predator.monster_id,prey_id:prey.monster_id,
+          x:predator.x,z:predator.z,reason:'道路不可达'});
+        continue;
+      }
+      predator.hunt_path=route;
+      const waypoint=route[0] || {x:prey.x,z:prey.z};
+      predator.waypoint=waypoint;
+      const weather=ecologyWeatherForSpecies(predator.species_id);
+      moveMonsterToward(predator,waypoint.x,waypoint.z,predatorDef.movement_speed*weather.speed*
+        (predator.current_state==='hunt_chase'?1.18:0.62),dt);
+      events.push({type:predator.current_state==='hunt_chase'?'hunt_chase':'hunt_stalk',
+        monster_id:predator.monster_id,prey_id:prey.monster_id,x:predator.x,z:predator.z,
+        prey_x:prey.x,prey_z:prey.z});
+    }
     // 领地相遇在完整移动步进后统一判定，避免遍历顺序导致同一对妖兽重复触发。
     for (let i=0;i<MONSTER_SPAWNS.length;i++) for (let j=i+1;j<MONSTER_SPAWNS.length;j++) {
       const a=e.monsters[MONSTER_SPAWNS[i].monster_id], b=e.monsters[MONSTER_SPAWNS[j].monster_id];
-      if (!a || !b || ['dead','gone','flee','return','territory_alert'].includes(a.current_state) || ['dead','gone','flee','return','territory_alert'].includes(b.current_state)) continue;
+      if (!a || !b || ['dead','gone','flee','return','territory_alert','hunt_stalk','hunt_chase','hunt_pounce'].includes(a.current_state) || ['dead','gone','flee','return','territory_alert','hunt_stalk','hunt_chase','hunt_pounce'].includes(b.current_state)) continue;
       if (db.world.tick < Math.max(a.territory_cooldown_tick||0,b.territory_cooldown_tick||0)) continue;
       if (Math.hypot(a.x-b.x,a.z-b.z)>7.5) continue;
       const da=MONSTER_SPECIES[a.species_id], dB=MONSTER_SPECIES[b.species_id];
@@ -3390,13 +3519,14 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
         outcome:preyLike?'驱赶':'领地对峙', note:aggressorDef.monster_name+'与'+rivalDef.monster_name+'发生领地冲突' });
     }
     // NPC只会记住自己现场附近发生的生态事件；知识和共同记忆均按角色/NPC分别保存。
-    const ecologyWitnessTypes = new Set(['forage_start','forage_interrupted','forage','forage_depleted','seek_water','drink_start','drink','territory_encounter','territory_clash','alert','flee']);
+    const ecologyWitnessTypes = new Set(['hunt_spotted','hunt_stalk','hunt_chase','hunt_lost','prey_alert','predation_kill','predation_escape','forage_start','forage_interrupted','forage','forage_depleted','seek_water','drink_start','drink','territory_encounter','territory_clash','alert','flee']);
     for (const event of events) {
       if (!ecologyWitnessTypes.has(event.type)) continue;
       const sourceMonster=e.monsters[event.monster_id];
       const ex=Number.isFinite(event.x)?event.x:sourceMonster?.x, ez=Number.isFinite(event.z)?event.z:sourceMonster?.z;
       if (!Number.isFinite(ex)||!Number.isFinite(ez)) continue;
-      const title=event.type==='territory_encounter'?'妖兽领地冲突':event.type==='territory_clash'?'妖兽领地对峙':
+      const title=['hunt_spotted','hunt_stalk','hunt_chase','hunt_lost','prey_alert','predation_kill','predation_escape'].includes(event.type)?'妖兽捕食':
+        event.type==='territory_encounter'?'妖兽领地冲突':event.type==='territory_clash'?'妖兽领地对峙':
         event.type==='forage_start'||event.type==='forage_interrupted'||event.type==='forage'||event.type==='forage_depleted'?'妖兽觅食':event.type==='seek_water'||event.type==='drink_start'||event.type==='drink'?'妖兽饮水':
         event.type==='flee'?'妖兽受惊逃离':'妖兽警戒';
       const species=sourceMonster?MONSTER_SPECIES[sourceMonster.species_id]?.monster_name:'妖兽';
@@ -3418,7 +3548,8 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
       current_state:m.current_state, dist: dist === null ? null : +dist.toFixed(1),
       known_level:m.known_level, visual:def.visual, collision_r:def.visual.collision_r,
       weather_behavior:ecologyWeatherForSpecies(m.species_id).hint,
-      hydration:Math.round(m.hydration), forage_progress:+(m.forage_progress||0).toFixed(2), forage_duration:MONSTER_FORAGE[m.species_id]?.duration||0,
+      hydration:Math.round(m.hydration), stamina:Math.round(m.stamina??100), predation_hunger:Math.round(m.predation_hunger||0),
+      hunt_target_id:m.hunt_target_id||null, forage_progress:+(m.forage_progress||0).toFixed(2), forage_duration:MONSTER_FORAGE[m.species_id]?.duration||0,
       forage_target_patch_id:m.forage_target_patch_id||null, water_target:m.target_water_id ? ECOLOGY_WATER_POINTS[m.target_water_id]?.name || null : null,
       water_route_remaining:Array.isArray(m.water_path) ? m.water_path.length : 0,
       forage_target:m.target_food_patch_id ? ECOLOGY_FOOD_PATCHES[m.target_food_patch_id]?.name || null : null,
