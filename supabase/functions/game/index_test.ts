@@ -1141,24 +1141,28 @@ test("3D ecology battle enforces spawn proximity, start replay, and dead-monster
     "NPCs near the event must remember the predation they witnessed");
 
   // 第二次独立判定构造逃脱结果：高体力猎物挣脱扑击，不产生死亡或玩家掉落。
-  owl.x=-39; owl.z=16; owl.current_state="alert"; owl.aggro=false; owl.waypoint={x:-39,z:16};
-  owl.hunt_target_id=null; owl.hunt_path=[]; owl.hunt_cooldown_tick=0; owl.predation_hunger=100;
-  badger.x=-38; badger.z=16; badger.current_state="forage"; badger.aggro=false;
-  badger.waypoint={x:-38,z:16}; badger.hp=32; badger.maxHp=42; badger.stamina=100;
-  badger.respawn_at_tick=null; badger.flee_from_x=null; badger.flee_from_z=null;
+  const owlForEscape=snapshot.state.characters[id].ecology.monsters.mon_yehu_hill;
+  const badgerForEscape=snapshot.state.characters[id].ecology.monsters.mon_huimao_forest_e;
+  owlForEscape.x=-39; owlForEscape.z=16; owlForEscape.current_state="alert"; owlForEscape.aggro=false;
+  owlForEscape.waypoint={x:-39,z:16}; owlForEscape.hunt_target_id=null; owlForEscape.hunt_path=[];
+  owlForEscape.hunt_cooldown_tick=0; owlForEscape.hunt_pounce_until_tick=0;
+  owlForEscape.predation_hunger=100;
+  badgerForEscape.x=-38; badgerForEscape.z=16; badgerForEscape.current_state="forage"; badgerForEscape.aggro=false;
+  badgerForEscape.waypoint={x:-38,z:16}; badgerForEscape.hp=32; badgerForEscape.maxHp=42; badgerForEscape.stamina=100;
+  badgerForEscape.respawn_at_tick=null; badgerForEscape.flee_from_x=null; badgerForEscape.flee_from_z=null;
   const escapeChance=Math.min(0.9,0.56+(5.6-3.8)*0.055+(1-32/42)*0.34);
   let failedAttempt=1;
-  while(failedAttempt<100 && hashForEcologyTest(id+"|predation|"+owl.monster_id+"|"+badger.monster_id+"|"+nightHuntTick+"|"+failedAttempt)<escapeChance) failedAttempt++;
-  owl.hunt_attempts=failedAttempt-1;
+  while(failedAttempt<100 && hashForEcologyTest(id+"|predation|"+owlForEscape.monster_id+"|"+badgerForEscape.monster_id+"|"+snapshot.state.world.tick+"|"+failedAttempt)<escapeChance) failedAttempt++;
+  owlForEscape.hunt_attempts=failedAttempt-1;
   snapshot.state.characters[id].ecology.lastTickMs=Date.now()-1100;
   const escaped=await call("POST","/ecology/tick",{characterId:id,place_id:"site_shixi",x:-20,z:16,dt:1},token);
   assert.equal(escaped.status,200,JSON.stringify(escaped.body));
   assert.ok(escaped.body.events.some(event=>event.type==="predation_escape"&&event.prey_id==="mon_huimao_forest_e"),
     "an independent failed pounce roll must allow the prey to escape: "+JSON.stringify({
       events:escaped.body.events.filter(event=>event.monster_id==="mon_yehu_hill"||event.prey_id==="mon_huimao_forest_e"),
-      roll:hashForEcologyTest(id+"|predation|"+owl.monster_id+"|"+badger.monster_id+"|"+snapshot.state.world.tick+"|"+owl.hunt_attempts),
-      tick:snapshot.state.world.tick,hunger:owl.predation_hunger,cooldown:owl.hunt_cooldown_tick,
-      owlState:owl.current_state,preyState:badger.current_state,preyHp:badger.hp,preyStamina:badger.stamina
+      roll:hashForEcologyTest(id+"|predation|"+owlForEscape.monster_id+"|"+badgerForEscape.monster_id+"|"+snapshot.state.world.tick+"|"+owlForEscape.hunt_attempts),
+      tick:snapshot.state.world.tick,hunger:owlForEscape.predation_hunger,cooldown:owlForEscape.hunt_cooldown_tick,
+      owlState:owlForEscape.current_state,preyState:badgerForEscape.current_state,preyHp:badgerForEscape.hp,preyStamina:badgerForEscape.stamina
     }));
   const escapedBadger=snapshot.state.characters[id].ecology.monsters.mon_huimao_forest_e;
   assert.equal(escapedBadger.current_state,"flee");
