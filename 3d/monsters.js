@@ -141,11 +141,15 @@ export function animateMonster(m, state, speed, dt, t) {
       ? (attackWindup ? -0.55 : attackStrike ? 0.78 : 0.16)
       : (attackWindup ? -0.38 : attackStrike ? 0.62 : 0.12);
   const headPitch = state === 'forage' ? 0.55 + Math.sin(t * 1.8) * 0.18
+    : state === 'seek_water' ? -0.12 + Math.sin(t * 2.1) * 0.08
+    : state === 'drink' ? 0.82 + Math.sin(t * 4.2) * 0.12
     : state === 'alert' || state === 'detected' ? -0.28
     : state === 'attack' ? attackHead
     : state === 'rest' ? 0.38 : state === 'hurt' ? -0.42 : state === 'dead' ? 0.72 : 0.02;
   m.head.rotation.x += (headPitch - m.head.rotation.x) * Math.min(1, safeDt * (attackStrike ? 18 : 9));
-  const bob = moving ? Math.abs(Math.sin(t * freq)) * 0.07 : Math.sin(t * 1.7) * 0.02;
+  const bob = state === 'drink' ? -0.035 + Math.sin(t * 4.2) * 0.008
+    : state === 'rest' ? Math.sin(t * 0.7) * 0.008
+    : moving ? Math.abs(Math.sin(t * freq)) * 0.07 : Math.sin(t * 1.7) * 0.02;
   const strikePulse = attackStrike ? Math.sin(((attackPhase - 0.28) / 0.34) * Math.PI) : 0;
   // 依物种体型区分出招：鸟类俯冲啄击、猿类前扑挥击、四足类扑咬。
   const lungeScale = bodyType === 'bird' ? 0.16 : bodyType === 'ape' ? 0.30 : 0.24;
