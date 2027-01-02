@@ -119,7 +119,7 @@ export function animateMonster(m, state, speed, dt, t) {
   m.speed = speed;
   const moving = speed > 0.15;
   const bodyType = m.visual?.body || 'quadruped';
-  const run = state === 'flee' || state === 'approach' || state === 'attack';
+  const run = state === 'flee' || state === 'approach' || state === 'attack' || state === 'hunt_chase' || state === 'hunt_pounce';
   const freq = run ? 11 : 6.5, amp = moving ? (run ? 0.72 : 0.42) : 0;
   m.legs.forEach((leg, i) => {
     const phase = (i % 2) * Math.PI + (i > 1 ? Math.PI : 0);
@@ -132,9 +132,10 @@ export function animateMonster(m, state, speed, dt, t) {
   });
   // 攻击采用完整的蓄势—扑击—收招循环；只改变客户端演出，不参与服务端命中或伤害计算。
   const attackPhase = ((m.stateElapsed || 0) % 0.78) / 0.78;
-  const attackWindup = state === 'attack' && attackPhase < 0.28;
-  const attackStrike = state === 'attack' && attackPhase >= 0.28 && attackPhase < 0.62;
-  const attackRecover = state === 'attack' && attackPhase >= 0.62;
+  const pouncing = state === 'attack' || state === 'hunt_pounce';
+  const attackWindup = pouncing && attackPhase < 0.28;
+  const attackStrike = pouncing && attackPhase >= 0.28 && attackPhase < 0.62;
+  const attackRecover = pouncing && attackPhase >= 0.62;
   const attackHead = bodyType === 'bird'
     ? (attackWindup ? -0.12 : attackStrike ? 0.95 : 0.18)
     : bodyType === 'ape'
@@ -144,7 +145,9 @@ export function animateMonster(m, state, speed, dt, t) {
     : state === 'seek_water' ? -0.12 + Math.sin(t * 2.1) * 0.08
     : state === 'drink' ? 0.82 + Math.sin(t * 4.2) * 0.12
     : state === 'alert' || state === 'territory_alert' || state === 'detected' ? -0.28
-    : state === 'attack' ? attackHead
+    : state === 'attack' || state === 'hunt_pounce' ? attackHead
+    : state === 'hunt_stalk' ? -0.42
+    : state === 'hunt_chase' ? -0.16
     : state === 'rest' ? 0.38 : state === 'hurt' ? -0.42 : state === 'dead' ? 0.72 : 0.02;
   m.head.rotation.x += (headPitch - m.head.rotation.x) * Math.min(1, safeDt * (attackStrike ? 18 : 9));
   const bob = state === 'drink' ? -0.035 + Math.sin(t * 4.2) * 0.008
@@ -153,9 +156,9 @@ export function animateMonster(m, state, speed, dt, t) {
   const strikePulse = attackStrike ? Math.sin(((attackPhase - 0.28) / 0.34) * Math.PI) : 0;
   // 依物种体型区分出招：鸟类俯冲啄击、猿类前扑挥击、四足类扑咬。
   const lungeScale = bodyType === 'bird' ? 0.16 : bodyType === 'ape' ? 0.30 : 0.24;
-  const lunge = state === 'attack' ? (attackWindup ? -0.045 : strikePulse * lungeScale) : 0;
+  const lunge = pouncing ? (attackWindup ? -0.045 : strikePulse * lungeScale) : 0;
   m.body.position.z += (lunge - m.body.position.z) * Math.min(1, safeDt * (attackStrike ? 20 : 12));
-  if (state === 'attack') {
+  if (state === 'attack' || state === 'hunt_pounce') {
     const pitch = attackWindup ? (bodyType === 'bird' ? -0.08 : -0.18) : attackStrike ? (bodyType === 'bird' ? -0.42 : bodyType === 'ape' ? -0.34 : -0.22) : 0;
     const roll = bodyType === 'ape' && attackStrike ? Math.sin(attackPhase * 14) * 0.12 : 0;
     m.body.rotation.x += (pitch - m.body.rotation.x) * Math.min(1, safeDt * 15);
