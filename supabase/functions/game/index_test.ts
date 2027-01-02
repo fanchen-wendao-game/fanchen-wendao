@@ -1497,6 +1497,9 @@ test("wildlife hunger causes food-seeking and deterministic natural injury/death
     assert.equal(child.status, 200, JSON.stringify(child.body));
   }
   const character = snapshot.state.characters[id];
+  const daytimeTick = Math.floor(snapshot.world_tick / 96) * 96 + 50;
+  snapshot.world_tick = daytimeTick;
+  snapshot.state.world.tick = daytimeTick;
   character.place_id = "site_shixi";
   character.location = "石溪村";
   character.pos = { place_id: "site_shixi", x: -20, z: 16, heading: 0 };
