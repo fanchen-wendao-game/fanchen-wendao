@@ -899,12 +899,13 @@ test("3D ecology battle enforces spawn proximity, start replay, and dead-monster
   assert.equal(competitionForages.length, 1,
     "shared patch stock must not be double-spent when multiple beasts arrive in one server step");
   assert.equal(snapshot.state.world.ecologyFood.food_creek.stock, 0);
-  assert.equal(northBeast.target_food_patch_id, "food_creek_south",
+  const afterCompetition = snapshot.state.characters[id].ecology.monsters;
+  assert.equal(afterCompetition.mon_xilin_creek_n.target_food_patch_id, "food_creek_south",
     "the first beast must migrate when its selected patch is depleted");
-  assert.equal(southBeast.target_food_patch_id, "food_creek_south",
+  assert.equal(afterCompetition.mon_xilin_creek_s.target_food_patch_id, "food_creek_south",
     "the second beast must select the remaining compatible patch instead of over-consuming the depleted one");
-  assert.equal(northBeast.waypoint.x, -45);
-  assert.equal(northBeast.waypoint.z, 46);
+  assert.equal(afterCompetition.mon_xilin_creek_n.waypoint.x, -45);
+  assert.equal(afterCompetition.mon_xilin_creek_n.waypoint.z, 46);
 
   // 历史世界周期按当时天气恢复：雨润溪谷+1，旱风使草坡恢复-1，且库存不会超过上限。
   snapshot.state.world.tick = 552;
