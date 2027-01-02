@@ -2046,6 +2046,11 @@ async function ecologyTick(now) {
           const name = monsterMeshes.get(ev.monster_id)?.data?.monster_name || '妖兽';
           showToast(name + '饮水完毕，恢复活动');
         }
+        else if (ev.type === 'territory_encounter' || ev.type === 'territory_clash') {
+          const name = monsterMeshes.get(ev.monster_id)?.data?.monster_name || '妖兽';
+          const rival = monsterMeshes.get(ev.rival_id)?.data?.monster_name || '另一只妖兽';
+          showToast(name + '与' + rival + (ev.outcome === '驱赶' ? '发生领地驱赶' : '发生领地对峙'));
+        }
         else if (ev.type === 'respawn') {
           const name = monsterMeshes.get(ev.monster_id)?.data?.monster_name || '妖兽';
           showToast(name + '已在原栖息地重新出现');
