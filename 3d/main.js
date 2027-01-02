@@ -1847,6 +1847,8 @@ const monsterMeshes = new Map(); // monster_id -> {mesh,data,tx,tz,speed}
 const ecologyFoodMeshes = new Map(); // shared world food patches rendered as persistent terrain objects
 const ecologyWaterMeshes = new Map(); // shared drinking sites rendered at accessible riverbanks/springs
 let ecologyWeatherSignature = null;
+let ecologyPopulationSeason = null, ecologyPopulationInitialized = false;
+const ecologyPopulationEventSeen = new Set();
 let ecologyState = null, battleState = null, nearestMonster = null, encounterCooldownUntil = 0;
 const battleEl = document.getElementById('battle');
 async function loadEcologyMeta() {
@@ -1983,6 +1985,32 @@ function applyEcology(eco) {
       : '石溪村天气变化：' + weatherSignature + '（野外食物恢复速度已调整）');
   }
   ecologyWeatherSignature = weatherSignature;
+  const population=eco.population;
+  if (population) {
+    if (ecologyPopulationSeason!==null && ecologyPopulationSeason!==population.season) {
+      showToast('石溪村进入'+population.season_name+'季，野外资源与妖兽繁衍节律已变化');
+    }
+    ecologyPopulationSeason=population.season;
+    const events=population.recentEvents||[];
+    if (!ecologyPopulationInitialized) {
+      for (const event of events) ecologyPopulationEventSeen.add(event.id);
+      ecologyPopulationInitialized=true;
+    } else {
+      for (const event of events) {
+        if (!event.id||ecologyPopulationEventSeen.has(event.id)) continue;
+        ecologyPopulationEventSeen.add(event.id);
+        if (event.type==='birth') showToast(event.species_name+'种群自然繁衍，新增'+event.count+'只');
+        else if (event.type==='mortality') showToast(event.species_name+'种群出现自然减员'+event.count+'只：'+event.detail);
+        else if (event.type==='migration') showToast(event.species_name+'种群迁徙'+event.count+'只：'+event.detail);
+        else if (event.type==='hunted') showToast(event.species_name+'遭到猎杀，当地种群数量减少');
+        else if (event.type==='recolonize') showToast(event.species_name+'重新出现在恢复后的栖息地');
+      }
+      if (ecologyPopulationEventSeen.size>200) {
+        const keep=events.map(event=>event.id).filter(Boolean);
+        ecologyPopulationEventSeen.clear(); keep.forEach(id=>ecologyPopulationEventSeen.add(id));
+      }
+    }
+  }
   for (const m of eco.monsters || []) {
     const e = monsterMeshes.get(m.monster_id); if (!e) continue;
     const previousState = e.data?.current_state;
