@@ -882,6 +882,7 @@ test("3D ecology battle enforces spawn proximity, start replay, and dead-monster
   interruptedDeer.forage_progress = 2;
   interruptedDeer.waypoint = null;
   const slopeStockBeforeInterrupt = snapshot.state.world.ecologyFood.food_slope.stock;
+  snapshot.state.characters[id].ecology.lastPlayerPos = { x:-53, z:38 };
   snapshot.state.characters[id].ecology.lastTickMs = Date.now() - 1100;
   const interrupted = await call("POST", "/ecology/tick", {
     characterId:id, place_id:"site_shixi", x:-53, z:38
