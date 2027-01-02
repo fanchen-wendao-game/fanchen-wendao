@@ -2973,6 +2973,10 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
   function setMonsterState(m, next) {
     if (m.current_state === next) return true;
     if (!(MONSTER_TRANSITIONS[m.current_state] || []).includes(next)) return false;
+    if (next !== 'forage' && m.forage_target_patch_id) {
+      m.forage_target_patch_id = null; m.forage_progress = 0;
+      m.target_food_patch_id = null; m.food_path = [];
+    }
     m.current_state = next; m.state_since_tick = db.world.tick; return true;
   }
   // 与3D场景核心保持一致的生态障碍：建筑地基、院墙/篱笆、村民碰撞体和溪流深水。
@@ -3165,6 +3169,13 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
             events.push({ type:'seek_water', monster_id:m.monster_id, water_id:water.id, water_name:water.def.name });
           }
         }
+      }
+      // 玩家接近会打断进食，已消耗的共享库存不会提前扣除。
+      if (m.forage_target_patch_id && playerPos && distP <= def.alert_range) {
+        const patch=ECOLOGY_FOOD_PATCHES[m.forage_target_patch_id];
+        events.push({ type:'forage_interrupted', monster_id:m.monster_id, patch_id:m.forage_target_patch_id,
+          patch_name:patch?.name || '食物带', x:m.x, z:m.z, reason:'玩家接近' });
+        m.forage_target_patch_id=null; m.forage_progress=0; m.target_food_patch_id=null; m.food_path=[];
       }
       // 感知：警戒圈先 alert，侦测圈确认 detected；玩家在安全区内不追入
       if (playerPos && !inSafeZone(playerPos.x, playerPos.z)) {
@@ -3368,14 +3379,14 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
         outcome:preyLike?'驱赶':'领地对峙', note:aggressorDef.monster_name+'与'+rivalDef.monster_name+'发生领地冲突' });
     }
     // NPC只会记住自己现场附近发生的生态事件；知识和共同记忆均按角色/NPC分别保存。
-    const ecologyWitnessTypes = new Set(['forage_start','forage','forage_depleted','seek_water','drink_start','drink','territory_encounter','territory_clash','alert','flee']);
+    const ecologyWitnessTypes = new Set(['forage_start','forage_interrupted','forage','forage_depleted','seek_water','drink_start','drink','territory_encounter','territory_clash','alert','flee']);
     for (const event of events) {
       if (!ecologyWitnessTypes.has(event.type)) continue;
       const sourceMonster=e.monsters[event.monster_id];
       const ex=Number.isFinite(event.x)?event.x:sourceMonster?.x, ez=Number.isFinite(event.z)?event.z:sourceMonster?.z;
       if (!Number.isFinite(ex)||!Number.isFinite(ez)) continue;
       const title=event.type==='territory_encounter'?'妖兽领地冲突':event.type==='territory_clash'?'妖兽领地对峙':
-        event.type==='forage_start'||event.type==='forage'||event.type==='forage_depleted'?'妖兽觅食':event.type==='seek_water'||event.type==='drink_start'||event.type==='drink'?'妖兽饮水':
+        event.type==='forage_start'||event.type==='forage_interrupted'||event.type==='forage'||event.type==='forage_depleted'?'妖兽觅食':event.type==='seek_water'||event.type==='drink_start'||event.type==='drink'?'妖兽饮水':
         event.type==='flee'?'妖兽受惊逃离':'妖兽警戒';
       const species=sourceMonster?MONSTER_SPECIES[sourceMonster.species_id]?.monster_name:'妖兽';
       const factText=(species||'妖兽')+'在'+title+'（'+(event.note||event.outcome||event.resource||event.water_name||'生态活动')+'）。';
