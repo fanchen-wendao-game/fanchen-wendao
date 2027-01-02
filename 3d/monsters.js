@@ -103,6 +103,18 @@ export function animateMonster(m, state, speed, dt, t) {
     m.stateElapsed = 0;
     if (state === 'hurt') m.hitPulse = 1;
     if (state === 'dead') m.deadT = 0;
+    // 尸体刷新为活体时清理上一次攻击/死亡残留的局部姿态，避免复活后仍带着扑击位移或折叠肢体。
+    if ((m.previousState === 'dead' || m.previousState === 'gone') &&
+        state !== 'dead' && state !== 'gone') {
+      m.deadT = 0;
+      m.body.position.z = 0;
+      m.body.position.y = 0;
+      m.body.rotation.set(0, 0, 0);
+      m.head.rotation.set(0, 0, 0);
+      m.legs.forEach(leg => leg.rotation.set(0, 0, 0));
+      m.wings.forEach((wing, i) => wing.rotation.set(0, 0, i ? -0.12 : 0.12));
+      m.group.visible = true;
+    }
   } else m.stateElapsed = (m.stateElapsed || 0) + safeDt;
   m.speed = speed;
   const moving = speed > 0.15;
