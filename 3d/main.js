@@ -1922,7 +1922,12 @@ async function battleAct(action) {
     place_id: SCENE.place_id, requestId: 'b3d_' + battleId + '_' + battleState.exchange + '_' + action };
   if (action === 'skill') {
     body.skillId = battleEl.querySelector('#battleSkillSelect')?.value || selectedBattleSkillId;
-    if (!body.skillId) { showToast('尚未习得可用功法'); return; }
+    if (!body.skillId) {
+      battleActionPending = false;
+      showToast('尚未习得可用功法');
+      if (battleState) showBattle(battleState);
+      return;
+    }
   }
   // 仅在请求发出时触发动作；最终受击/死亡必须以服务端结算为准。
   if (['attack', 'skill', 'artifact'].includes(action)) setCharacterAssetState(playerMesh, 'attack');
