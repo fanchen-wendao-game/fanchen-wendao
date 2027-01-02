@@ -2058,6 +2058,18 @@ async function ecologyTick(now) {
           const name = monsterMeshes.get(ev.monster_id)?.data?.monster_name || '妖兽';
           showToast(name + '饮水完毕，恢复活动');
         }
+        else if (ev.type === 'hunger_seek_food') {
+          const name = monsterMeshes.get(ev.monster_id)?.data?.monster_name || '妖兽';
+          showToast(name + '饥饿难耐，开始寻找食物');
+        }
+        else if (ev.type === 'natural_injury') {
+          const name = monsterMeshes.get(ev.monster_id)?.data?.monster_name || '妖兽';
+          showToast(name + (ev.stage >= 2 ? '因长期缺水缺食，已极度虚弱' : '因补给不足开始虚弱'));
+        }
+        else if (ev.type === 'natural_death') {
+          const name = monsterMeshes.get(ev.monster_id)?.data?.monster_name || '妖兽';
+          showToast(name + '因长期缺乏生存补给而死亡，尸体将在一段时间后自然刷新');
+        }
         else if (ev.type === 'hunt_spotted') {
           const hunter = monsterMeshes.get(ev.monster_id)?.data?.monster_name || '捕食者';
           const prey = monsterMeshes.get(ev.prey_id)?.data?.monster_name || '猎物';
