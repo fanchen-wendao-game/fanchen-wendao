@@ -1700,4 +1700,19 @@ test("wildlife hunger causes food-seeking and deterministic natural injury/death
   assert.ok(settled.respawn_at_tick > snapshot.world_tick, "natural death must use the species respawn rule");
   assert.ok(tick.body.events.some(event => event.type === "natural_death" && event.monster_id === monsterId));
   assert.ok(tick.body.events.some(event => event.type === "natural_injury" && event.monster_id === monsterId));
+  const threatDay=Math.floor(snapshot.state.world.tick/96)+1;
+  snapshot.state.world.ecologyPopulation.events.push({id:"npc_threat_behavior_test",type:"predation",
+    day:threatDay,tick:threatDay*96,x:-14,z:1.5});
+  const advanceNpcDay=await call("POST","/action",{characterId:id,action:"rest",ticks:96,
+    requestId:"npc-autonomous-threat-response"},login.body.token);
+  assert.equal(advanceNpcDay.status,200,JSON.stringify(advanceNpcDay.body));
+  const worldAfterNpcDay=await call("GET","/world",{},login.body.token);
+  assert.equal(worldAfterNpcDay.status,200,JSON.stringify(worldAfterNpcDay.body));
+  const hunterNpc=worldAfterNpcDay.body.npcs.find(npc=>npc.person_id==="person_shen_yanshu");
+  assert.ok(hunterNpc,"world view must expose the NPC daily behavior state");
+  assert.equal(hunterNpc.behavior,"cautious","a nearby village hunter must react cautiously to a witnessed predator attack");
+  assert.ok(hunterNpc.fear>=25&&hunterNpc.currentAction.includes("警戒"),
+    "wildlife threat must raise NPC fear and change the hunter's actual daily action");
+  assert.ok(Array.isArray(hunterNpc.behaviorLog)&&hunterNpc.behaviorLog.length>0,
+    "autonomous NPC behavior changes must be recorded in a bounded behavior log");
 });
