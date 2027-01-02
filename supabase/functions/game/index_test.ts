@@ -1578,8 +1578,8 @@ test("wildlife hunger causes food-seeking and deterministic natural injury/death
     "individual records must remain aligned with aggregate population counts");
   const predationEvent=populationAfter.recentEvents.find(event=>event.type==="predation"&&event.prey_id===preyId);
   assert.ok(predationEvent,"a hungry predator must successfully hunt a nearby prey under a deterministic test seed");
-  assert.equal(registry.bySpecies.species_huimao.find(item=>item.id===preyId)?.alive,false,
-    "predation must kill the exact shared prey individual");
+  assert.equal(snapshot.state.world.ecologyIndividuals.bySpecies.species_huimao.find(item=>item.id===preyId)?.alive,false,
+    "predation must kill the exact shared prey individual in the persisted world snapshot");
   assert.ok((snapshot.state.world.ecologyCarcasses||[]).some(corpse=>corpse.individual_id===preyId&&corpse.death_cause==="predation"),
     "predation must create a persistent carcass linked to the prey and predator");
   assert.equal(populationAfter.populations.find(item=>item.species_id==="species_huimao").count,0,
