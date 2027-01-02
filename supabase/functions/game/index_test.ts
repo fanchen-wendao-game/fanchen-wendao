@@ -1068,4 +1068,11 @@ test("3D active battle restores from persisted snapshot and rejects cross-accoun
   }, otherLogin.body.token);
   assert.equal(crossAccount.status, 403, "another account must not inspect an active 3D battle");
   assert.deepEqual(snapshot.state.characters[id], ownerAfterReplay, "cross-account inspection must not mutate the owner's character or battle snapshot");
+
+  const crossEcology = await callWith(handler, "POST", "/ecology/tick", {
+    characterId: id, place_id: "site_shixi", x: -43, z: -36, dt: 1
+  }, otherLogin.body.token);
+  assert.equal(crossEcology.status, 403, "another account must not advance or inspect the owner's ecology state");
+  assert.deepEqual(snapshot.state.characters[id], ownerAfterReplay,
+    "cross-account ecology attempts must not alter monster positions, feeding records, or battle state");
 });
