@@ -3356,7 +3356,8 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
     const first=Math.max(pop.lastProcessedDay+1,day-365);
     for (let d=first;d<=day;d++) {
       const birthsBefore=Object.fromEntries(Object.entries(pop.species).map(([id,p])=>[id,p.births||0]));
-      advanceEcologyCarcasses(d);\n      const season=ecologySeason(d), weatherTick=d*96+48;
+      advanceEcologyCarcasses(d);
+      const season=ecologySeason(d), weatherTick=d*96+48;
       const rain=AMBIENT_EVENTS.some(e=>e.id==='rain_shixi'&&((weatherTick+e.offset)%e.period)<e.duration);
       const dry=AMBIENT_EVENTS.some(e=>e.id==='dry_wind'&&((weatherTick+e.offset)%e.period)<e.duration);
       // 食物带按季节与天气恢复；库存是世界共享资源，不会因某个角色离线而凭空重置。
