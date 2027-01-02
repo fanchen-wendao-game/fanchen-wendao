@@ -388,6 +388,7 @@ const _eaveShadeM=new THREE.MeshBasicMaterial({color:0x3a3628,transparent:true,o
 const _windowM=new THREE.MeshStandardMaterial({color:0xf6e8c8,roughness:0.55,emissive:0xffca7a,emissiveIntensity:0.14});
 const _lanternM=new THREE.MeshStandardMaterial({color:0xc84a34,roughness:0.6,emissive:0xa8321e,emissiveIntensity:0.35});
 for(const b of SCENE.buildings){
+  const archetype=b.archetype||'family';
   const g=new THREE.Group(),y=heightAt(b.x,b.z);
   const wood=texMat(TEX.wood,0xb99a7c),woodD=texMat(TEX.wood,0x8a6f52);
   const wallM=texMat(TEX.plaster,b.wall),stoneM=texMat(TEX.stone,0xbdb8aa);
@@ -572,7 +573,6 @@ for(const b of SCENE.buildings){
     for(let n=0;n<3;n++){const cloth=box(0.42,0.58,0.035,mat([0xb8a58a,0x8e9c91,0xb68c7d][n]),-0.58+n*0.58,1.88,yardFront+0.7);g.add(cloth);}
   }
   // 建筑身份轮廓系统：按 archetype 生成不同山墙构件、檐下装饰和屋脊端饰。
-  const archetype=b.archetype||'family';
   const crestPalette={hunter:0x6b5139,herbalist:0x718b68,gatherer:0x8b7650,youth:0x55758b,weaver:0x9b6f62,woodworker:0x86613f,family:0x88745c,farmer:0x71804b};
   const crestM=mat(crestPalette[archetype]||0x88745c,0.82);
   const frontZ=b.d/2+0.17, gableY=roofY+roofH*0.62;
