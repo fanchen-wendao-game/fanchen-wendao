@@ -2809,7 +2809,7 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
   const MONSTER_STATES = ['rest','roam','forage','seek_water','drink','alert','territory_alert','detected','approach','attack','hurt','flee','hunt_stalk','hunt_chase','hunt_pounce','dead','gone','return'];
   const MONSTER_TRANSITIONS = { rest:['roam','forage','seek_water','alert','detected','flee','hurt','dead'], roam:['forage','rest','seek_water','alert','territory_alert','detected','hurt','flee','dead'],
     forage:['roam','rest','seek_water','alert','territory_alert','detected','flee','hurt','dead'], seek_water:['drink','forage','roam','rest','alert','flee','hurt','dead'],
-    drink:['seek_water','forage','rest','alert','flee','hurt','dead'], alert:['detected','roam','forage','seek_water','territory_alert','flee','hurt','dead'],
+    drink:['seek_water','forage','rest','alert','flee','hurt','dead'], alert:['detected','roam','forage','seek_water','territory_alert','hunt_stalk','flee','hurt','dead'],
     territory_alert:['alert','roam','forage','flee','detected','hurt','dead'], detected:['approach','attack','flee','alert','return','dead'], approach:['attack','detected','flee','return','hurt','dead'],
     attack:['approach','hurt','flee','dead','return'], hurt:['attack','approach','flee','dead','return'],
     flee:['return','roam','forage','dead'], hunt_stalk:['hunt_chase','hunt_pounce','forage','rest','seek_water','flee','dead','return'],
