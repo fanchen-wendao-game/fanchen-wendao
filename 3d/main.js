@@ -2138,6 +2138,26 @@ function syncEcologyCarcasses(carcasses) {
     entry.group.scale.setScalar(corpse.state==='fresh'?1:corpse.state==='scavenged'?0.55:0.78);
   }
 }
+let ecologyCommissionRefreshAt=0, ecologyCommissionBusy=false, ecologyCommissionData=[];
+async function refreshEcologyCommissions(force=false) {
+  if(!token||!characterId||ecologyCommissionBusy||(!force&&Date.now()-ecologyCommissionRefreshAt<12000)) return;
+  ecologyCommissionBusy=true; ecologyCommissionRefreshAt=Date.now();
+  try {
+    const r=await api('/ecology/commissions?characterId='+encodeURIComponent(characterId));
+    if(!r.j?.ok) return;
+    ecologyCommissionData=Array.isArray(r.j.commissions)?r.j.commissions:[];
+    const host=document.getElementById('ecoCommissionList'); if(!host) return;
+    const active=ecologyCommissionData.filter(item=>['available','active'].includes(item.state));
+    host.innerHTML='<div class="eco-commission-head">生态调查委托 · '+active.length+'</div>'+
+      (active.length?active.slice(0,5).map(item=>`<div class="eco-commission"><b>${escapeEcoText(item.title)}</b><span>${escapeEcoText(item.publisher_name)} · ${escapeEcoText(item.source_label)}</span><small>${escapeEcoText(item.evidence)} · 奖励 ${item.reward_copper} 文</small><div class="eco-commission-actions">${item.state==='available'?`<button data-eco-op="accept" data-eco-id="${escapeEcoText(item.event_id)}">接取</button><button data-eco-op="refuse" data-eco-id="${escapeEcoText(item.event_id)}">婉拒</button>`:`<button data-eco-op="complete" data-eco-id="${escapeEcoText(item.event_id)}">抵达现场并调查</button>`}</div></div>`).join(''):'<div class="eco-total">暂时没有新的生态调查委托。留意附近NPC的目击与传闻。</div>');
+    host.querySelectorAll('button[data-eco-op]').forEach(button=>button.addEventListener('click',async()=>{
+      if(button.disabled) return; button.disabled=true;
+      const result=await api('/ecology/commission',{characterId,event_id:button.dataset.ecoId,op:button.dataset.ecoOp,requestId:'eco_'+button.dataset.ecoOp+'_'+button.dataset.ecoId});
+      showToast(result.j?.error|| (result.j?.ok?(button.dataset.ecoOp==='complete'?'调查完成，奖励已结算':button.dataset.ecoOp==='accept'?'已接取生态调查委托':'已婉拒委托'):'委托操作失败'));
+      ecologyCommissionRefreshAt=0; await refreshEcologyCommissions(true);
+    }));
+  } finally { ecologyCommissionBusy=false; }
+}
 function applyEcology(eco) {
   if (!eco) return;
   ecologyState = eco;
@@ -2160,12 +2180,14 @@ function applyEcology(eco) {
         <div class="eco-season"><span>${escapeEcoText(population.season_name)}季 · 第${(population.day%96)+1}日</span><span>总量 ${total}</span></div>
         ${population.populations.map(p=>`<div class="eco-row" title="繁衍 ${p.births} · 自然减员 ${p.deaths} · 猎捕 ${p.hunted}"><span>${escapeEcoText(p.species_name)}</span><b>${p.count}/${p.capacity}</b></div>`).join('')}
         <div class="eco-total">迁徙累计 ${population.populations.reduce((sum,p)=>sum+p.migrants,0)} · 世界第${population.year}年</div>
-        <div class="eco-total">场景野生个体展示 ${ambientWildlifeMeshes.size}/${AMBIENT_WILDLIFE_LIMIT}（幼兽会跟随成年个体）</div>`;
+        <div class="eco-total">场景野生个体展示 ${ambientWildlifeMeshes.size}/${AMBIENT_WILDLIFE_LIMIT}（幼兽会跟随成年个体）</div>
+        <div id="ecoCommissionList" class="eco-commission-list"><div class="eco-total">正在读取附近NPC委托…</div></div>`;
     }
     if (ecologyPopulationSeason!==null && ecologyPopulationSeason!==population.season) {
       showToast('石溪村进入'+population.season_name+'季，野外资源与妖兽繁衍节律已变化');
     }
     ecologyPopulationSeason=population.season;
+    refreshEcologyCommissions();
     const events=population.recentEvents||[];
     if (!ecologyPopulationInitialized) {
       for (const event of events) ecologyPopulationEventSeen.add(event.id);
