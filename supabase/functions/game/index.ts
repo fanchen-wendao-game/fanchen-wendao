@@ -3392,9 +3392,10 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
         target.flee_until_day=day+1;
         if(roll>=chance) {
           hunter.last_hunt_result='escaped';
+          const targetPatch=ECOLOGY_FOOD_PATCHES[target.habitat_id];
           const event={id:`eco_predation_escape_${hunter.id}_${target.id}_${day}`,day,tick:day*96,
             type:'predation_escape',species_id:target.species_id,species_name:MONSTER_SPECIES[target.species_id]?.monster_name||target.species_id,
-            predator_id:hunter.id,prey_id:target.id,x:preyPatch.x,z:preyPatch.z,guarded,
+            predator_id:hunter.id,prey_id:target.id,x:targetPatch?.x??0,z:targetPatch?.z??0,guarded,
             detail:guarded?'幼兽在亲代护卫下逃脱捕食':'猎物察觉追踪并成功逃脱'};
           pop.events.push(event);emitted.push(event);continue;
         }
