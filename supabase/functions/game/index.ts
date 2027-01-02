@@ -3192,7 +3192,7 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
   }
   function ensureEcologyPopulation() {
     const w=db.world, day=Math.floor(w.tick/96);
-    w.ecologyPopulation ||= { version:1, lastProcessedDay:day, species:{}, events:[] };
+    w.ecologyPopulation ||= { version:1, lastProcessedDay:0, species:{}, events:[] };
     const pop=w.ecologyPopulation;
     pop.version=1; pop.species ||= {}; pop.events ||= [];
     for (const [speciesId,rule] of Object.entries(ECOLOGY_POPULATION_RULES)) {
@@ -3283,8 +3283,16 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
         const habitatTotal=Object.values(p.habitatCounts).reduce((a,n)=>a+n,0);
         if (habitatTotal!==p.count) {
           let delta=p.count-habitatTotal;
-          const home=rule.patches.slice().sort((a,b)=>(food[b].stock/food[b].max)-(food[a].stock/food[a].max))[0];
-          p.habitatCounts[home]=Math.max(0,(p.habitatCounts[home]||0)+delta);
+          if (delta>0) {
+            const home=rule.patches.slice().sort((a,b)=>(food[b].stock/food[b].max)-(food[a].stock/food[a].max))[0];
+            p.habitatCounts[home]=(p.habitatCounts[home]||0)+delta;
+          } else {
+            for (const id of rule.patches.slice().sort((a,b)=>(p.habitatCounts[b]||0)-(p.habitatCounts[a]||0))) {
+              const take=Math.min(p.habitatCounts[id]||0,-delta);
+              p.habitatCounts[id]-=take; delta+=take;
+              if (delta===0) break;
+            }
+          }
         }
         // 种群彻底消失后，仅在栖息地恢复且季节适宜时才有小概率自然回归。
         if (p.count===0&&foodRatio>0.78&&season.id!=='winter'&&ecologyStableRoll(`return:${speciesId}:${d}`)<0.035) {
@@ -3296,6 +3304,17 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
     pop.lastProcessedDay=day;
     pop.currentSeason=ecologySeason(day).id;
     return emitted;
+  }
+  function recordWildlifeHunt(speciesId, monsterId) {
+    const pop=ensureEcologyPopulation(), p=pop.species[speciesId], rule=ECOLOGY_POPULATION_RULES[speciesId];
+    if (!p||!rule) return null;
+    p.hunted+=1; p.deaths+=1; p.count=Math.max(0,p.count-1); p.trend-=1;
+    const spawn=MONSTER_BY_ID[monsterId];
+    const patchId=rule.patches.slice().sort((a,b)=>(p.habitatCounts[b]||0)-(p.habitatCounts[a]||0))[0];
+    if (patchId) p.habitatCounts[patchId]=Math.max(0,(p.habitatCounts[patchId]||0)-1);
+    const event=pushEcologyPopulationEvent(pop,Math.floor(db.world.tick/96),speciesId,'hunted',1,
+      `玩家击败野外个体${spawn?'（'+spawn.habitat_id+'）':''}，当地种群承受猎捕压力`);
+    return event;
   }
   function wildlifePopulationView() {
     const pop=ensureEcologyPopulation(), day=Math.floor(db.world.tick/96), season=ecologySeason(day);
@@ -3888,6 +3907,7 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
     if (outcome === 'victory') {
       setMonsterState(m, 'hurt'); setMonsterState(m, 'dead');
       m.hp = 0; m.defeated_count += 1; m.respawn_at_tick = db.world.tick + def.respawn_rule.ticks;
+      recordWildlifeHunt(m.species_id,m.monster_id);
       advance(c, 4);
       // 基础结算复用既有胜利规则（铜钱/材料/声望/衰减）；beast 形参按物种奖励表构造，不改公式
       settle = settleBattleVictory(c, { name:def.monster_name, drop:'青草', copper:def.reward_table.copper }, 'normal');
