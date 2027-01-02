@@ -904,8 +904,34 @@ test("3D ecology battle enforces spawn proximity, start replay, and dead-monster
     "the first beast must migrate when its selected patch is depleted");
   assert.equal(afterCompetition.mon_xilin_creek_s.target_food_patch_id, "food_creek_south",
     "the second beast must select the remaining compatible patch instead of over-consuming the depleted one");
-  assert.equal(afterCompetition.mon_xilin_creek_n.waypoint.x, -45);
-  assert.equal(afterCompetition.mon_xilin_creek_n.waypoint.z, 46);
+  assert.equal(afterCompetition.mon_xilin_creek_n.waypoint.x, -44,
+    "migration must follow the first safe grid waypoint rather than moving directly through the river");
+  assert.equal(afterCompetition.mon_xilin_creek_n.waypoint.z, -36);
+  assert.ok(afterCompetition.mon_xilin_creek_n.food_path.length > 1,
+    "migration must persist a multi-step route to the alternate patch");
+
+  // 建筑阻挡验收：林獾从民居附近前往东侧菌果带，不能直线穿过房屋地基。
+  const forestBeast = afterCompetition.mon_huimao_forest_e;
+  forestBeast.current_state = "forage";
+  forestBeast.x = 22; forestBeast.z = -30;
+  forestBeast.waypoint = { x:22, z:-30 };
+  forestBeast.target_food_patch_id = null;
+  forestBeast.food_path = [];
+  forestBeast.food_retry_tick = 0;
+  forestBeast.aggro = false;
+  const obstacleRoute = await call("POST", "/ecology/tick", {
+    characterId: id, place_id: "site_shixi", x: -20, z: 16, dt: 1
+  }, token);
+  assert.equal(obstacleRoute.status, 200, JSON.stringify(obstacleRoute.body));
+  const routedForestBeast = snapshot.state.characters[id].ecology.monsters.mon_huimao_forest_e;
+  assert.equal(routedForestBeast.target_food_patch_id, "food_forest");
+  assert.ok(routedForestBeast.food_path.length > 1,
+    "the forest beast must receive a multi-step route around the nearby house");
+  assert.ok(!(Math.abs(routedForestBeast.waypoint.x-30) < 5.15 &&
+    Math.abs(routedForestBeast.waypoint.z+30) < 4.15),
+    "the first route waypoint must not enter the house collider");
+  assert.ok(obstacleRoute.body.ecology.monsters.find(m => m.monster_id === "mon_huimao_forest_e")
+    .forage_route_remaining > 1, "ecology view must expose that the beast is following a multi-step route");
 
   // 历史世界周期按当时天气恢复：雨润溪谷+1，旱风使草坡恢复-1，且库存不会超过上限。
   snapshot.state.world.tick = 552;
