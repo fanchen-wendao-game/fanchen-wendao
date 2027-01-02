@@ -1945,9 +1945,14 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
     st.needs.social=Math.min(100,st.needs.social+((day%3===0)?8:4));
     st.mood ||= '平静'; st.behavior ||= 'routine'; st.currentAction ||= '按日程生活';
     const pos=NPC_POS_3D[n.person_id];
-    const threats=(w.ecologyPopulation?.events||[]).filter(event=>
+    const eventThreats=(w.ecologyPopulation?.events||[]).filter(event=>
       ['predation','predation_escape'].includes(event.type)&&event.day>=day-2&&event.day<=day&&
       Number.isFinite(event.x)&&Number.isFinite(event.z)&&pos&&Math.hypot(event.x-pos.x,event.z-pos.z)<=34);
+    const witnessedThreats=(w.npcMemory?.[n.person_id]||[]).filter(memory=>
+      memory.source==='witness'&&Number.isFinite(memory.x)&&Number.isFinite(memory.z)&&
+      memory.tick>=(day-2)*96&&memory.tick<=(day+1)*96&&pos&&
+      Math.hypot(memory.x-pos.x,memory.z-pos.z)<=34);
+    const threats=[...eventThreats,...witnessedThreats];
     if(threats.length) {
       st.fear=Math.min(100,(st.fear||0)+Math.min(35,threats.length*18));
       st.fearUntilDay=Math.max(st.fearUntilDay||0,day+1);
