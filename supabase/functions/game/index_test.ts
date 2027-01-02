@@ -1706,6 +1706,10 @@ test("wildlife hunger causes food-seeking and deterministic natural injury/death
   snapshot.world_tick=threatDay*96+1;
   snapshot.state.world.tick=threatDay*96+1;
   snapshot.state.world.lastNpcDay=threatDay-1;
+  const registerThreatWitness=await handler({method:"GET",pathname:"/ecology",
+    headers:{"x-forwarded-for":"127.0.0.1",authorization:`Bearer ${login.body.token}`},
+    query:new URLSearchParams({characterId:id})});
+  assert.equal(registerThreatWitness.status,200,JSON.stringify(registerThreatWitness.body));
   const worldAfterNpcDay=await call("GET","/world",{},login.body.token);
   assert.equal(worldAfterNpcDay.status,200,JSON.stringify(worldAfterNpcDay.body));
   const hunterNpc=worldAfterNpcDay.body.npcs.find(npc=>npc.person_id==="person_shen_yanshu");
