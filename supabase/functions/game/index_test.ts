@@ -954,6 +954,11 @@ test("3D active battle restores from persisted snapshot and rejects cross-accoun
   assert.equal(restored.body.battle3d.battle_id, savedBattle.battle_id);
   assert.equal(restored.body.battle3d.exchange, savedBattle.exchange);
   assert.deepEqual(restored.body.battle3d.log, savedBattle.log);
+  assert.ok(Array.isArray(restored.body.battle3d.skills), "battle view must expose the character's learned combat skills");
+  assert.ok(restored.body.battle3d.skills.some(skill => skill.technique_id === "xiwen"),
+    "mountain orphan character must see the learned Creek Pattern technique");
+  assert.equal(typeof restored.body.battle3d.pill.remaining, "number");
+  assert.equal(typeof restored.body.battle3d.artifact.obtained, "boolean");
 
   const replay = await callWith(handler, "POST", "/battle3d", action, token);
   assert.equal(replay.status, 200);
