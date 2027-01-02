@@ -871,3 +871,105 @@ test("3D ecology battle defeat settles once without monster drops and survives r
   assert.equal(replay.body.duplicate, true, "replayed defeat action must return its cached result");
   assert.deepEqual(snapshot, settledSnapshot, "replay must not settle injury, ecology, or rewards a second time");
 });
+
+
+test("3D active battle restores from persisted snapshot and rejects cross-account replay", async () => {
+  let snapshot = null;
+  const fetchImpl = async (input, init = {}) => {
+    const url = new URL(String(input));
+    const table = url.pathname.split("/").pop();
+    const method = init.method || "GET";
+    const payload = init.body ? JSON.parse(String(init.body)) : null;
+    if (table === "game_state" && method === "GET")
+      return new Response(JSON.stringify(snapshot ? [snapshot] : []), { status: 200 });
+    if (table === "game_state" && method === "POST") {
+      if (snapshot) return new Response("duplicate key", { status: 409 });
+      snapshot = payload[0];
+      return new Response(JSON.stringify([snapshot]), { status: 201 });
+    }
+    if (table === "game_state" && method === "PATCH") {
+      if (!snapshot) return new Response("[]", { status: 200 });
+      const params = new URLSearchParams(url.search);
+      const version = Number(params.get("state->>_version")?.replace("eq.", ""));
+      const tick = Number(params.get("world_tick")?.replace("eq.", ""));
+      const pending = params.get("state->>_mirror_pending") === "eq.true";
+      if (snapshot.world_tick !== tick || snapshot.state._version !== version ||
+          (pending && snapshot.state._mirror_pending !== true)) return new Response("[]", { status: 200 });
+      snapshot = { ...snapshot, ...(payload.world_tick !== undefined ? { world_tick: payload.world_tick } : {}), state: payload.state };
+      return new Response(JSON.stringify([snapshot]), { status: 200 });
+    }
+    if (["world_state", "market_items", "accounts", "characters"].includes(table) && method === "POST")
+      return new Response("", { status: 201 });
+    return new Response("unexpected mock request", { status: 500 });
+  };
+  const makeHandler = () => createEdgeHandler({
+    env: { SUPABASE_URL: "https://mock.supabase.co", SUPABASE_SERVICE_ROLE_KEY: "service_role_test" },
+    fetchImpl, rateLimit: { generalPerMinute: 1000, authPerMinute: 1000 },
+  });
+  const callWith = (handler, method, pathname, body = {}, token = null) => handler({
+    method, pathname,
+    headers: { "x-forwarded-for": "127.0.0.1", ...(token ? { authorization: `Bearer ${token}` } : {}) },
+    body,
+  });
+  let handler = makeHandler();
+  const reg = await callWith(handler, "POST", "/register", { username: "battle3d-resume-test", password: "test-password-123" });
+  assert.equal(reg.status, 201);
+  const login = await callWith(handler, "POST", "/login", { username: "battle3d-resume-test", password: "test-password-123" });
+  assert.equal(login.status, 200);
+  const token = login.body.token;
+  const created = await callWith(handler, "POST", "/character", {
+    name: "3D战斗恢复验收角色", origin: "origin_mountain_orphan", requestId: "battle3d-resume-character"
+  }, token);
+  assert.equal(created.status, 201);
+  const id = created.body.character.id;
+  for (let step = 0; step < 3; step++) {
+    const choice = await callWith(handler, "POST", "/childhood", {
+      characterId: id, option: 0, requestId: `battle3d-resume-childhood-${step}`
+    }, token);
+    assert.equal(choice.status, 200, JSON.stringify(choice.body));
+  }
+  const start = await callWith(handler, "POST", "/battle3d", {
+    characterId: id, op: "start", monster_id: "mon_xilin_creek_n", place_id: "site_shixi",
+    x: -43, z: -36, requestId: "battle3d-resume-start"
+  }, token);
+  assert.equal(start.status, 200, JSON.stringify(start.body));
+  const action = {
+    characterId: id, op: "act", action: "defend", place_id: "site_shixi",
+    x: -43, z: -36, requestId: "battle3d-resume-defend-once"
+  };
+  const first = await callWith(handler, "POST", "/battle3d", action, token);
+  assert.equal(first.status, 200, JSON.stringify(first.body));
+  assert.equal(first.body.done, false);
+  const afterFirst = structuredClone(snapshot);
+  const savedBattle = afterFirst.state.characters[id].ecology.battle3d;
+  assert.ok(savedBattle && savedBattle.exchange >= 2, "accepted exchange must be present in the persisted snapshot");
+
+  // Simulate an Edge Function instance restart: the new handler must hydrate the same durable snapshot.
+  handler = makeHandler();
+  const restored = await callWith(handler, "POST", "/battle3d", {
+    characterId: id, op: "state", place_id: "site_shixi", x: -43, z: -36
+  }, token);
+  assert.equal(restored.status, 200, JSON.stringify(restored.body));
+  assert.equal(restored.body.battle3d.battle_id, savedBattle.battle_id);
+  assert.equal(restored.body.battle3d.exchange, savedBattle.exchange);
+  assert.deepEqual(restored.body.battle3d.log, savedBattle.log);
+
+  const replay = await callWith(handler, "POST", "/battle3d", action, token);
+  assert.equal(replay.status, 200);
+  assert.equal(replay.body.duplicate, true, "request replay after handler restart must return the original response");
+  assert.deepEqual(snapshot, afterFirst, "restart replay must not execute another exchange or mutate the snapshot");
+
+  const otherReg = await callWith(handler, "POST", "/register", {
+    username: "battle3d-resume-other", password: "test-password-123"
+  });
+  assert.equal(otherReg.status, 201);
+  const otherLogin = await callWith(handler, "POST", "/login", {
+    username: "battle3d-resume-other", password: "test-password-123"
+  });
+  assert.equal(otherLogin.status, 200);
+  const crossAccount = await callWith(handler, "POST", "/battle3d", {
+    characterId: id, op: "state", place_id: "site_shixi", x: -43, z: -36
+  }, otherLogin.body.token);
+  assert.equal(crossAccount.status, 403, "another account must not inspect an active 3D battle");
+  assert.deepEqual(snapshot, afterFirst, "cross-account inspection must not mutate the owner's battle snapshot");
+});
