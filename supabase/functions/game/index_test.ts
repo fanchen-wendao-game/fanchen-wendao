@@ -1102,7 +1102,7 @@ test("3D ecology battle enforces spawn proximity, start replay, and dead-monster
   snapshot.world_tick=nightHuntTick;
   snapshot.state.world.tick=nightHuntTick;
   snapshot.state.characters[id].ecology.lastPlayerPos={x:-20,z:16};
-  owl.x=-39; owl.z=16; owl.current_state="forage"; owl.aggro=false;
+  owl.x=-39; owl.z=16; owl.current_state="alert"; owl.aggro=false;
   owl.waypoint={x:-39,z:16}; owl.hunt_target_id=null; owl.hunt_path=[];
   owl.hunt_cooldown_tick=0; owl.hunt_attempts=0; owl.predation_hunger=100; owl.stamina=100;
   badger.x=-38; badger.z=16; badger.current_state="forage"; badger.aggro=false;
@@ -1141,7 +1141,7 @@ test("3D ecology battle enforces spawn proximity, start replay, and dead-monster
     "NPCs near the event must remember the predation they witnessed");
 
   // 第二次独立判定构造逃脱结果：高体力猎物挣脱扑击，不产生死亡或玩家掉落。
-  owl.x=-39; owl.z=16; owl.current_state="forage"; owl.aggro=false; owl.waypoint={x:-39,z:16};
+  owl.x=-39; owl.z=16; owl.current_state="alert"; owl.aggro=false; owl.waypoint={x:-39,z:16};
   owl.hunt_target_id=null; owl.hunt_path=[]; owl.hunt_cooldown_tick=0; owl.predation_hunger=100;
   badger.x=-38; badger.z=16; badger.current_state="forage"; badger.aggro=false;
   badger.waypoint={x:-38,z:16}; badger.hp=32; badger.maxHp=42; badger.stamina=100;
