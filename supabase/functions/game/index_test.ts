@@ -786,6 +786,24 @@ test("3D ecology battle enforces spawn proximity, start replay, and dead-monster
   }, token);
   assert.equal(locked.status, 400);
   assert.match(locked.body.error, /死亡|离开/);
+
+  // 推进到服务端记录的刷新时刻，验证尸体不会提前消失，且到期后只在栖息地恢复。
+  const respawnTick = settledMonster.respawn_at_tick;
+  snapshot.world_tick = respawnTick;
+  snapshot.state.world.tick = respawnTick;
+  const ecology = await call("POST", "/ecology/tick", {
+    characterId: id, place_id: "site_shixi", x: -20, z: 16, dt: 1
+  }, token);
+  assert.equal(ecology.status, 200, JSON.stringify(ecology.body));
+  const respawned = snapshot.state.characters[id].ecology.monsters[monsterId];
+  assert.ok(ecology.body.events.some(event => event.type === "respawn" && event.monster_id === monsterId),
+    "the ecology tick must publish a respawn event");
+  assert.equal(respawned.current_state, "roam");
+  assert.equal(respawned.hp, respawned.maxHp);
+  assert.equal(respawned.x, respawned.home_x);
+  assert.equal(respawned.z, respawned.home_z);
+  assert.equal(respawned.respawn_at_tick, null);
+  assert.equal(respawned.defeated_count, 1, "respawn must not erase the defeat history");
 });
 
 
