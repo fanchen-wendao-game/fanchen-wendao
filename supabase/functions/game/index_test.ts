@@ -1505,7 +1505,7 @@ test("wildlife hunger causes food-seeking and deterministic natural injury/death
   character.pos = { place_id: "site_shixi", x: -20, z: 16, heading: 0 };
   const initial = await handler({ method:"GET", pathname:"/ecology", headers:{ "x-forwarded-for":"127.0.0.1", authorization:`Bearer ${login.body.token}` }, query:new URLSearchParams({ characterId:id }) });
   assert.equal(initial.status, 200, JSON.stringify(initial.body));
-  const monsterId = "mon_huimao_forest_w";
+  const monsterId = "mon_huimao_forest_e";
   const monster = snapshot.state.characters[id].ecology.monsters[monsterId];
   assert.equal(monster.satiety, 100, "new wildlife must start with full satiety");
   monster.current_state = "forage";
