@@ -740,7 +740,7 @@ test("3D ecology battle enforces spawn proximity, start replay, and dead-monster
   const beforeInventory = { ...character.inventory };
   let victory = null;
   for (let attempt = 0; attempt < 12 && !victory; attempt++) {
-    character.ecology.battle3d.last_action_ms = 0;
+    snapshot.state.characters[id].ecology.battle3d.last_action_ms = 0;
     const acted = await call("POST", "/battle3d", {
       characterId: id, op: "act", action: "attack", place_id: "site_shixi",
       x: -43, z: -36, requestId: `battle3d-victory-${attempt}`
