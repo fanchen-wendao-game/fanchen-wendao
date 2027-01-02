@@ -5,13 +5,14 @@ on:
     branches: [main]
     paths:
       - "supabase/functions/game/**"
-      - "3d/main.js"
+      - "3d/**/*.js"
       - "3d/index.html"
       - ".github/workflows/game-edge-tests.yml"
   pull_request:
     paths:
       - "supabase/functions/game/**"
-      - "3d/main.js"
+      - "3d/**/*.js"
+      - "3d/index.html"
       - ".github/workflows/game-edge-tests.yml"
   workflow_dispatch:
 
@@ -28,7 +29,12 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: "22"
-      - name: Check 3D client JavaScript syntax
-        run: node --input-type=module --check < 3d/main.js
+      - name: Check all 3D client JavaScript modules
+        shell: bash
+        run: |
+          while IFS= read -r -d '' file; do
+            echo "Checking $file"
+            node --input-type=module --check < "$file"
+          done < <(find 3d -name '*.js' -print0)
       - name: Run edge persistence failure-injection tests
         run: node --experimental-strip-types --test supabase/functions/game/index_test.ts
