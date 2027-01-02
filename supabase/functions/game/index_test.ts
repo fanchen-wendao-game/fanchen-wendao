@@ -854,10 +854,16 @@ test("3D ecology battle enforces spawn proximity, start replay, and dead-monster
     assert.equal(event.resource, resource, id + " must use its species-specific diet");
     assert.equal(ecologyMonsters[id].forage_count, 1, "one completed feeding point increments ecology count once");
     assert.equal(ecologyMonsters[id].last_forage_resource, resource);
-    assert.equal(snapshot.state.world.ecologyFood[event.patch_id].stock,
-      foodBefore[event.patch_id].stock - 1, "a completed feeding event must consume one shared food unit");
+  }
+  const consumedByPatch = forageEvents.reduce((counts, event) => {
+    counts[event.patch_id] = (counts[event.patch_id] || 0) + 1;
+    return counts;
+  }, {});
+  for (const [patchId, consumed] of Object.entries(consumedByPatch)) {
+    assert.equal(snapshot.state.world.ecologyFood[patchId].stock,
+      foodBefore[patchId].stock - consumed, "each completed feeding event must consume one shared food unit");
     assert.ok(patrol.body.ecology.foodPatches.some(patch =>
-      patch.id === event.patch_id && patch.stock === snapshot.state.world.ecologyFood[event.patch_id].stock),
+      patch.id === patchId && patch.stock === snapshot.state.world.ecologyFood[patchId].stock),
       "ecology response must expose the updated shared patch stock");
   }
   assert.ok(!forageEvents.some(event => event.monster_id === "mon_yehu_hill"),
