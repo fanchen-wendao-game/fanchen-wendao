@@ -3408,12 +3408,14 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
         db.world.ecologyCarcasses ||= [];
         const patch=ECOLOGY_FOOD_PATCHES[habitatId],angle=ecologyStableRoll(target.id+':corpse')*Math.PI*2;
         const corpseId=`corpse_${target.id}`;
-        if(!db.world.ecologyCarcasses.some(x=>x.id===corpseId)) db.world.ecologyCarcasses.push({
-          id:corpseId,individual_id:target.id,species_id:target.species_id,habitat_id:habitatId,
-          x:patch.x+Math.cos(angle)*1.5,z:patch.z+Math.sin(angle)*1.5,
-          created_tick:day*96,decay_at_tick:(day+3)*96,state:'fresh',scavenged:false,
-          death_cause:'predation',predator_individual_id:hunter.id
-        });
+        let corpse=db.world.ecologyCarcasses.find(x=>x.id===corpseId);
+        if(!corpse) {
+          corpse={id:corpseId,individual_id:target.id,species_id:target.species_id,habitat_id:habitatId,
+            x:patch.x+Math.cos(angle)*1.5,z:patch.z+Math.sin(angle)*1.5,
+            created_tick:day*96,decay_at_tick:(day+3)*96,state:'fresh',scavenged:false,
+            death_cause:'predation',predator_individual_id:hunter.id};
+          db.world.ecologyCarcasses.push(corpse);
+        }
         db.world.ecologyCarcasses=db.world.ecologyCarcasses.slice(-120);
         const event={id:`eco_predation_${hunter.id}_${target.id}_${day}`,day,tick:day*96,
           type:'predation',species_id:target.species_id,species_name:MONSTER_SPECIES[target.species_id]?.monster_name||target.species_id,
