@@ -1003,6 +1003,18 @@ test("3D ecology battle enforces spawn proximity, start replay, and dead-monster
   assert.ok(rainEcology.body.ecology.foodWeather.some(event => event.id === "rain_shixi"));
   assert.match(rainEcology.body.ecology.monsters.find(m => m.monster_id === "mon_xilin_creek_n").weather_behavior,
     /溪滩觅食更活跃/, "rain must be reflected in creek-beast behavior and its public ecology view");
+  const weatherBeast = snapshot.state.characters[id].ecology.monsters.mon_qingjiao_slope;
+  weatherBeast.current_state = "roam"; weatherBeast.hydration = 50;
+  weatherBeast.aggro = false; weatherBeast.waypoint = { x:weatherBeast.x, z:weatherBeast.z };
+  snapshot.state.characters[id].ecology.lastTickMs = Date.now() - 1100;
+  const rainyThirst = await call("POST", "/ecology/tick", {
+    characterId:id, place_id:"site_shixi", x:-20, z:16
+  }, token);
+  assert.equal(rainyThirst.status, 200, JSON.stringify(rainyThirst.body));
+  const rainHydrationLoss = 50 - weatherBeast.hydration;
+  assert.ok(rainHydrationLoss > 0 && rainHydrationLoss < 0.08,
+    "rain should slow hydration loss compared with the normal 0.08 per second");
+
   snapshot.state.world.tick = 264;
   snapshot.world_tick = 264;
   snapshot.state.world.ecologyFood.food_slope.stock = 0;
@@ -1020,6 +1032,16 @@ test("3D ecology battle enforces spawn proximity, start replay, and dead-monster
   assert.ok(dryEcology.body.ecology.foodWeather.some(event => event.id === "dry_wind"));
   assert.match(dryEcology.body.ecology.monsters.find(m => m.monster_id === "mon_qingjiao_slope").weather_behavior,
     /草坡觅食减少/, "dry wind must be reflected in herbivore behavior and its public ecology view");
+  weatherBeast.current_state = "roam"; weatherBeast.hydration = 50;
+  weatherBeast.aggro = false; weatherBeast.waypoint = { x:weatherBeast.x, z:weatherBeast.z };
+  snapshot.state.characters[id].ecology.lastTickMs = Date.now() - 1100;
+  const dryThirst = await call("POST", "/ecology/tick", {
+    characterId:id, place_id:"site_shixi", x:-20, z:16
+  }, token);
+  assert.equal(dryThirst.status, 200, JSON.stringify(dryThirst.body));
+  const dryHydrationLoss = 50 - weatherBeast.hydration;
+  assert.ok(dryHydrationLoss > rainHydrationLoss,
+    "dry wind must increase thirst faster than rain");
 });
 
 
