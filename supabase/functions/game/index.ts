@@ -3056,14 +3056,14 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
     const rain = AMBIENT_EVENTS.some(e => e.id === 'rain_shixi' && ((db.world.tick + e.offset) % e.period) < e.duration);
     const dry = AMBIENT_EVENTS.some(e => e.id === 'dry_wind' && ((db.world.tick + e.offset) % e.period) < e.duration);
     if (rain && speciesId === 'species_xilin')
-      return { speed:1.12, forage:0.10, hint:'润雨使溪滩觅食更活跃' };
+      return { speed:1.12, forage:0.10, thirst:0.055, hint:'润雨使溪滩觅食更活跃，饮水需求降低' };
     if (rain && speciesId === 'species_huimao')
-      return { speed:1.06, forage:0.08, hint:'雨后林下菌果更易寻觅' };
+      return { speed:1.06, forage:0.08, thirst:0.06, hint:'雨后林下菌果更易寻觅，饮水需求降低' };
     if (dry && speciesId === 'species_qingjiao')
-      return { speed:0.86, forage:-0.16, hint:'旱风使草坡觅食减少，活动趋于谨慎' };
+      return { speed:0.86, forage:-0.16, thirst:0.12, hint:'旱风使草坡觅食减少、饮水需求上升，活动趋于谨慎' };
     if (dry && speciesId === 'species_heimane')
-      return { speed:0.9, forage:-0.12, hint:'旱风使田埂根茎补给减少' };
-    return { speed:1, forage:0, hint:null };
+      return { speed:0.9, forage:-0.12, thirst:0.12, hint:'旱风使田埂根茎补给减少、饮水需求上升' };
+    return { speed:1, forage:0, thirst:rain?0.06:dry?0.12:0.08, hint:null };
   }
   // 物种觅食档案：记录生态行为，不直接生成玩家物品，避免把动物觅食误算成玩家采集收益。
   const MONSTER_FORAGE = {
@@ -3140,6 +3140,7 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
       const distHome = Math.hypot(m.home_x - m.x, m.home_z - m.z);
       const night = isNightTick();
       const active = def.activity_period === 'night' ? night : !night;
+      const weatherProfile = ecologyWeatherForSpecies(m.species_id);
       // 昼夜休息只冻结日常游荡；逃跑和返巢属于已触发的生态行为，不应因进入休息时段而卡住。
       if (!active && !m.aggro && m.hydration > 25 && distP > def.detection_range
         && !['flee','return','seek_water','drink'].includes(m.current_state)) {
@@ -3148,7 +3149,7 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
       if (m.current_state === 'rest') setMonsterState(m, 'forage');
       // 饮水需求按服务端dt持续累积；战斗/追逃期间不强制打断，脱离危险后再寻找最近可达水源。
       if (!m.aggro && !['flee','return','dead','gone','drink','seek_water'].includes(m.current_state)) {
-        m.hydration = Math.max(0, m.hydration - dt * 0.08);
+        m.hydration = Math.max(0, m.hydration - dt * weatherProfile.thirst);
         if (m.hydration <= 25) {
           const water = chooseWaterPoint(m);
           if (water) {
@@ -3223,7 +3224,6 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
         }
       } else if (['roam','forage'].includes(m.current_state)) {
         const profile = monsterRoamProfile(def);
-        const weatherProfile = ecologyWeatherForSpecies(m.species_id);
         if (!m.waypoint || Math.hypot(m.waypoint.x - m.x, m.waypoint.z - m.z) < 1.2) {
           if (m.current_state === 'forage' && db.world.tick >= m.food_retry_tick) {
             const foodDef = MONSTER_FORAGE[m.species_id];
