@@ -615,12 +615,25 @@ test("grid battle validates turn order, replays actions once, and isolates chara
 });
 
 test("monster ecology metadata rejects invalid drop tables and cumulative pity rules", async () => {
+  let snapshot = null;
   const fetchImpl = async (input, init = {}) => {
     const url = new URL(String(input));
     const table = url.pathname.split("/").pop();
     const method = init.method || "GET";
+    const payload = init.body ? JSON.parse(String(init.body)) : null;
     if (table === "game_state" && method === "GET")
-      return new Response("[]", { status: 200 });
+      return new Response(JSON.stringify(snapshot ? [snapshot] : []), { status: 200 });
+    if (table === "game_state" && method === "POST") {
+      snapshot = payload[0];
+      return new Response(JSON.stringify([snapshot]), { status: 201 });
+    }
+    if (table === "game_state" && method === "PATCH") {
+      if (!snapshot) return new Response("[]", { status: 200 });
+      snapshot = { ...snapshot, state: payload.state };
+      return new Response(JSON.stringify([snapshot]), { status: 200 });
+    }
+    if (["world_state", "market_items", "accounts", "characters"].includes(table) && method === "POST")
+      return new Response("", { status: 201 });
     return new Response("unexpected mock request", { status: 500 });
   };
   const handler = createEdgeHandler({
