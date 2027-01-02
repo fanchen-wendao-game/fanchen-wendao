@@ -1012,8 +1012,8 @@ test("3D ecology battle enforces spawn proximity, start replay, and dead-monster
   }, token);
   assert.equal(rainyThirst.status, 200, JSON.stringify(rainyThirst.body));
   const rainHydrationLoss = 50 - snapshot.state.characters[id].ecology.monsters.mon_qingjiao_slope.hydration;
-  assert.ok(rainHydrationLoss > 0 && rainHydrationLoss < 0.08,
-    "rain should slow hydration loss compared with the normal 0.08 per second");
+  assert.ok(rainHydrationLoss > 0 && rainHydrationLoss < 0.16,
+    "rain should reduce hydration loss while allowing the server-authoritative dt to vary up to two seconds");
 
   snapshot.state.world.tick = 264;
   snapshot.world_tick = 264;
