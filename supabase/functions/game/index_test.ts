@@ -1136,6 +1136,8 @@ test("3D ecology battle enforces spawn proximity, start replay, and dead-monster
       "wildlife predation must not alter player inventory");
   assert.ok(snapshot.state.characters[id].story.facts.some(fact=>fact.fact_id.includes("fact_ecology_predation_kill")),
     "a witnessed predation event must become a character-specific story fact");
+  assert.equal(snapshot.state.characters[id].story.tasks.task_ecology_predation_report.state,"available",
+    "a player who witnesses a predation outcome must unlock the follow-up reporting commission");
   const directPredationMemory=(snapshot.state.world.npcMemory.person_a_he||[]).find(memory=>
     memory.characterId===id&&memory.eventId?.includes("predation_kill"));
   assert.ok(directPredationMemory&&directPredationMemory.source==="witness"&&directPredationMemory.confidence===1,
