@@ -1851,6 +1851,16 @@ let ecologyPopulationSeason = null, ecologyPopulationInitialized = false;
 const ecologyPopulationEventSeen = new Set();
 let ecologyState = null, battleState = null, nearestMonster = null, encounterCooldownUntil = 0;
 const battleEl = document.getElementById('battle');
+const ecologyPanelBody = document.getElementById('ecologyBody');
+const ecologyToggle = document.getElementById('ecologyToggle');
+ecologyToggle?.addEventListener('click',()=>{
+  const panel=document.getElementById('ecologyPanel');
+  const collapsed=panel.classList.toggle('collapsed');
+  ecologyToggle.setAttribute('aria-expanded',String(!collapsed));
+  ecologyToggle.lastElementChild.textContent=collapsed?'＋':'－';
+});
+const escapeEcoText = value => String(value ?? '').replace(/[&<>"']/g, ch =>
+  ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
 async function loadEcologyMeta() {
   try {
     const r = await api('/ecology/meta');
@@ -1987,6 +1997,13 @@ function applyEcology(eco) {
   ecologyWeatherSignature = weatherSignature;
   const population=eco.population;
   if (population) {
+    if (ecologyPanelBody) {
+      const total=population.populations.reduce((sum,p)=>sum+p.count,0);
+      ecologyPanelBody.innerHTML=`
+        <div class="eco-season"><span>${escapeEcoText(population.season_name)}季 · 第${(population.day%96)+1}日</span><span>总量 ${total}</span></div>
+        ${population.populations.map(p=>`<div class="eco-row" title="繁衍 ${p.births} · 自然减员 ${p.deaths} · 猎捕 ${p.hunted}"><span>${escapeEcoText(p.species_name)}</span><b>${p.count}/${p.capacity}</b></div>`).join('')}
+        <div class="eco-total">迁徙累计 ${population.populations.reduce((sum,p)=>sum+p.migrants,0)} · 世界第${population.year}年</div>`;
+    }
     if (ecologyPopulationSeason!==null && ecologyPopulationSeason!==population.season) {
       showToast('石溪村进入'+population.season_name+'季，野外资源与妖兽繁衍节律已变化');
     }
