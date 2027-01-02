@@ -3356,7 +3356,7 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
     const first=Math.max(pop.lastProcessedDay+1,day-365);
     for (let d=first;d<=day;d++) {
       const birthsBefore=Object.fromEntries(Object.entries(pop.species).map(([id,p])=>[id,p.births||0]));
-      const season=ecologySeason(d), weatherTick=d*96+48;
+      advanceEcologyCarcasses(d);\n      const season=ecologySeason(d), weatherTick=d*96+48;
       const rain=AMBIENT_EVENTS.some(e=>e.id==='rain_shixi'&&((weatherTick+e.offset)%e.period)<e.duration);
       const dry=AMBIENT_EVENTS.some(e=>e.id==='dry_wind'&&((weatherTick+e.offset)%e.period)<e.duration);
       // 食物带按季节与天气恢复；库存是世界共享资源，不会因某个角色离线而凭空重置。
@@ -3402,7 +3402,13 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
             const moved=Math.min(p.habitatCounts[from.id],Math.max(1,Math.floor(p.count*0.025)));
             p.habitatCounts[from.id]-=moved; p.habitatCounts[to.id]=(p.habitatCounts[to.id]||0)+moved;
             p.migrants+=moved; p.migrationCooldownDay=d;
-            emitted.push(pushEcologyPopulationEvent(pop,d,speciesId,'migration',moved,`补给差异：${from.id} → ${to.id}`));
+            // 同步迁移真实个体档案，而不只修改栖息地统计；个体ID/亲缘关系保持不变。
+            const registry=ensureWildlifeIndividuals(), movers=(registry.bySpecies[speciesId]||[])
+              .filter(item=>item.alive!==false&&item.habitat_id===from.id)
+              .sort((a,b)=>(a.age_days||0)-(b.age_days||0)).slice(0,moved);
+            for(const item of movers) { item.habitat_id=to.id; item.last_migration_day=d; item.migration_from=from.id; }
+            emitted.push(pushEcologyPopulationEvent(pop,d,speciesId,'migration',movers.length,
+              `真实个体迁徙：${from.id} → ${to.id}；个体档案与坐标同步更新`));
           }
         }
         // 分布统计与实际总数保持一致；自然繁殖/死亡按现有栖息地比例分摊。
@@ -3433,16 +3439,55 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
     pop.currentSeason=ecologySeason(day).id;
     return emitted;
   }
-  function recordWildlifeHunt(speciesId, monsterId) {
+  function ensureWildlifeSpawnBindings() {
+    const registry=ensureWildlifeIndividuals(), world=db.world;
+    world.ecologySpawnBindings ||= {};
+    for(const spawn of MONSTER_SPAWNS) {
+      const current=world.ecologySpawnBindings[spawn.monster_id];
+      const records=registry.bySpecies[spawn.species_id]||[];
+      if(current&&records.some(item=>item.id===current&&item.alive!==false)) continue;
+      const candidate=records.find(item=>item.alive!==false&&item.habitat_id===spawn.habitat_id&&
+        !Object.values(world.ecologySpawnBindings).includes(item.id));
+      world.ecologySpawnBindings[spawn.monster_id]=candidate?.id||null;
+    }
+    return world.ecologySpawnBindings;
+  }
+  function recordWildlifeHunt(speciesId, monsterId, position={}) {
     const pop=ensureEcologyPopulation(), p=pop.species[speciesId], rule=ECOLOGY_POPULATION_RULES[speciesId];
     if (!p||!rule) return null;
+    const spawn=MONSTER_BY_ID[monsterId], bindings=ensureWildlifeSpawnBindings();
+    const registry=ensureWildlifeIndividuals(), records=registry.bySpecies[speciesId]||[];
+    const individual=records.find(item=>item.id===bindings[monsterId]&&item.alive!==false);
+    // 一个共享个体只能被全服结算一次；重复请求不会重复扣减种群或生成尸体。
+    if(!individual) return {duplicate:true,individual_id:bindings[monsterId]||null};
+    const habitatId=individual.habitat_id;
+    individual.alive=false; individual.death_day=Math.floor(db.world.tick/96);
+    individual.death_reason='player_hunt'; individual.mate_id=null; individual.pregnant_until_day=null;
+    individual.hunted_by_world_tick=db.world.tick;
     p.hunted+=1; p.deaths+=1; p.count=Math.max(0,p.count-1); p.trend-=1;
-    const spawn=MONSTER_BY_ID[monsterId];
-    const patchId=rule.patches.slice().sort((a,b)=>(p.habitatCounts[b]||0)-(p.habitatCounts[a]||0))[0];
-    if (patchId) p.habitatCounts[patchId]=Math.max(0,(p.habitatCounts[patchId]||0)-1);
+    p.habitatCounts[habitatId]=Math.max(0,(p.habitatCounts[habitatId]||0)-1);
+    db.world.ecologyCarcasses ||= [];
+    const corpseId=`corpse_${individual.id}`;
+    if(!db.world.ecologyCarcasses.some(corpse=>corpse.id===corpseId)) db.world.ecologyCarcasses.push({
+      id:corpseId,individual_id:individual.id,species_id:speciesId,habitat_id:habitatId,
+      x:Number.isFinite(position.x)?position.x:(ECOLOGY_FOOD_PATCHES[habitatId]?.x||0),
+      z:Number.isFinite(position.z)?position.z:(ECOLOGY_FOOD_PATCHES[habitatId]?.z||0),
+      created_tick:db.world.tick,decay_at_tick:db.world.tick+96*3,state:'fresh',scavenged:false
+    });
+    db.world.ecologyCarcasses=db.world.ecologyCarcasses.slice(-120);
+    bindings[monsterId]=null;
     const event=pushEcologyPopulationEvent(pop,Math.floor(db.world.tick/96),speciesId,'hunted',1,
-      `玩家击败野外个体${spawn?'（'+spawn.habitat_id+'）':''}，当地种群承受猎捕压力`);
-    return event;
+      `共享个体${individual.id}在${spawn?.habitat_id||habitatId}被猎杀；遗体留在现场并进入腐化周期`);
+    return {...event,individual_id:individual.id,corpse_id:corpseId};
+  }
+  function advanceEcologyCarcasses(day) {
+    const corpses=db.world.ecologyCarcasses||[];
+    for(const corpse of corpses) {
+      if(corpse.state==='decayed') continue;
+      if(db.world.tick>=corpse.decay_at_tick) { corpse.state='decayed'; corpse.decayed_day=day; }
+      else if(db.world.tick-corpse.created_tick>=96) corpse.state='decomposing';
+    }
+    db.world.ecologyCarcasses=corpses.filter(corpse=>corpse.state!=='decayed').slice(-120);
   }
   function wildlifePopulationView() {
     const pop=ensureEcologyPopulation(), day=Math.floor(db.world.tick/96), season=ecologySeason(day);
@@ -3488,7 +3533,8 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
         if (m.respawn_at_tick !== null && db.world.tick >= m.respawn_at_tick) {
           m.x = m.home_x; m.z = m.home_z; m.hp = m.maxHp; m.aggro = false; m.alert = 0;
           m.respawn_at_tick = null; setMonsterState(m, 'gone'); setMonsterState(m, 'roam');
-          events.push({ type:'respawn', monster_id:m.monster_id });
+          ensureWildlifeSpawnBindings();
+          events.push({ type:'respawn', monster_id:m.monster_id, shared_individual_id:db.world.ecologySpawnBindings?.[m.monster_id]||null });
         }
         continue;
       }
@@ -3946,7 +3992,7 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
     const e = ensureEcology(c);
     const food = ensureEcologyFood();
     return { place_id:'site_shixi', safe_zone:SAFE_ZONE, night:isNightTick(), worldTick:db.world.tick,
-      population:{...wildlifePopulationView(),individuals:wildlifeIndividualsView()},
+      population:{...wildlifePopulationView(),individuals:wildlifeIndividualsView(),carcasses:(db.world.ecologyCarcasses||[]).map(c=>({...c}))},
       monsters: MONSTER_SPAWNS.map(sp => monsterView(c, e.monsters[sp.monster_id], playerPos)),
       foodPatches:Object.entries(ECOLOGY_FOOD_PATCHES).map(([id, def]) => ({
         id, name:def.name, terrain:def.terrain, habitat:def.habitat, x:def.x, z:def.z,
@@ -4035,7 +4081,7 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
     if (outcome === 'victory') {
       setMonsterState(m, 'hurt'); setMonsterState(m, 'dead');
       m.hp = 0; m.defeated_count += 1; m.respawn_at_tick = db.world.tick + def.respawn_rule.ticks;
-      recordWildlifeHunt(m.species_id,m.monster_id);
+      recordWildlifeHunt(m.species_id,m.monster_id,{x:m.x,z:m.z});
       advance(c, 4);
       // 基础结算复用既有胜利规则（铜钱/材料/声望/衰减）；beast 形参按物种奖励表构造，不改公式
       settle = settleBattleVictory(c, { name:def.monster_name, drop:'青草', copper:def.reward_table.copper }, 'normal');
