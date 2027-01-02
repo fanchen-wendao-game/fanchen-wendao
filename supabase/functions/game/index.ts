@@ -3342,10 +3342,100 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
       const angle=ecologyStableRoll(item.id)*Math.PI*2, radius=1.2+ecologyStableRoll(item.id+':r')*2.4;
       output.push({id:item.id,species_id:item.species_id,habitat_id:item.habitat_id,sex:item.sex,
         age_days:item.age_days,life_stage:item.life_stage,parent_ids:item.parent_ids||[],mate_id:item.mate_id||null,
-        pregnant:item.pregnant_until_day!==null,
+        pregnant:item.pregnant_until_day!==null,behavior_state:item.flee_until_day>=Math.floor(db.world.tick/96)?(item.behavior_state||'fleeing'):'normal',
+        threatened_by:item.threatened_by||null,satiety:Number.isFinite(item.satiety)?item.satiety:null,
         x:+(patch.x+Math.cos(angle)*radius).toFixed(2),z:+(patch.z+Math.sin(angle)*radius).toFixed(2)});
     }
     return output;
+  }
+  // 全服权威捕食链：以稳定个体ID结算，不使用角色私有战斗怪物作为猎物。
+  function advanceWildlifePredation(day) {
+    const registry=ensureWildlifeIndividuals(), pop=ensureEcologyPopulation(), emitted=[];
+    for(const [predatorId,def] of Object.entries(MONSTER_SPECIES)) {
+      const profile=def.predator_profile;
+      if(!profile) continue;
+      const hunters=(registry.bySpecies[predatorId]||[]).filter(x=>x.alive!==false&&x.life_stage!=='juvenile');
+      for(const hunter of hunters) {
+        hunter.satiety=Number.isFinite(hunter.satiety)?Math.max(0,Math.min(100,hunter.satiety-11)):89;
+        hunter.hunger_days=Math.max(0,Math.floor(hunter.hunger_days||0)+1);
+        if(day-(hunter.last_predation_day??-999)<Math.max(1,Math.ceil((profile.cooldown_ticks||48)/96))) continue;
+        if(hunter.satiety>profile.hunger_threshold) continue;
+        let candidates=[];
+        for(const preySpecies of profile.prey_species||[]) {
+          for(const prey of registry.bySpecies[preySpecies]||[]) {
+            if(prey.alive===false) continue;
+            const hunterPatch=ECOLOGY_FOOD_PATCHES[hunter.habitat_id], preyPatch=ECOLOGY_FOOD_PATCHES[prey.habitat_id];
+            if(!hunterPatch||!preyPatch) continue;
+            const dist=Math.hypot(hunterPatch.x-preyPatch.x,hunterPatch.z-preyPatch.z);
+            if(dist<=profile.max_pursuit) candidates.push({prey,dist});
+          }
+        }
+        candidates.sort((a,b)=>(a.prey.life_stage==='juvenile'?-8:0)-(b.prey.life_stage==='juvenile'?-8:0)||a.dist-b.dist);
+        const target=candidates[0]?.prey;
+        if(!target) { hunter.last_hunt_result='no_prey_in_range'; continue; }
+        const preyParents=(target.parent_ids||[]).map(id=>(registry.bySpecies[target.species_id]||[]).find(x=>x.id===id))
+          .filter(x=>x&&x.alive!==false&&x.life_stage!=='juvenile');
+        const guarded=target.life_stage==='juvenile'&&preyParents.length>0&&
+          preyParents.some(parent=>{
+            const a=ECOLOGY_FOOD_PATCHES[parent.habitat_id],b=ECOLOGY_FOOD_PATCHES[target.habitat_id];
+            return a&&b&&Math.hypot(a.x-b.x,a.z-b.z)<=12;
+          });
+        const vulnerability=target.life_stage==='juvenile'?0.48:target.life_stage==='elder'?0.78:1;
+        const protection=guarded?0.28:1;
+        const chance=Math.max(0.04,Math.min(0.9,profile.base_success*vulnerability*protection));
+        const roll=ecologyStableRoll(`predation:${hunter.id}:${target.id}:${day}`);
+        hunter.last_predation_day=day;
+        target.last_threat_day=day;target.threatened_by=hunter.id;
+        target.behavior_state=guarded?'guarded':'fleeing';
+        target.flee_until_day=day+1;
+        if(roll>=chance) {
+          hunter.last_hunt_result='escaped';
+          const event={id:`eco_predation_escape_${hunter.id}_${target.id}_${day}`,day,tick:day*96,
+            type:'predation_escape',species_id:target.species_id,species_name:MONSTER_SPECIES[target.species_id]?.monster_name||target.species_id,
+            predator_id:hunter.id,prey_id:target.id,guarded,detail:guarded?'幼兽在亲代护卫下逃脱捕食':'猎物察觉追踪并成功逃脱'};
+          pop.events.push(event);emitted.push(event);continue;
+        }
+        const preyPop=pop.species[target.species_id], habitatId=target.habitat_id;
+        target.alive=false;target.death_day=day;target.death_reason='predation';
+        target.mate_id=null;target.pregnant_until_day=null;target.killed_by_individual=hunter.id;
+        preyPop.count=Math.max(0,preyPop.count-1);preyPop.deaths+=1;preyPop.predated=(preyPop.predated||0)+1;
+        preyPop.trend-=1;preyPop.habitatCounts[habitatId]=Math.max(0,(preyPop.habitatCounts[habitatId]||0)-1);
+        hunter.satiety=Math.min(100,(hunter.satiety||0)+(profile.satiation||8)+30);
+        hunter.hunger_days=0;hunter.last_hunt_result='success';hunter.last_prey_id=target.id;
+        db.world.ecologyCarcasses ||= [];
+        const patch=ECOLOGY_FOOD_PATCHES[habitatId],angle=ecologyStableRoll(target.id+':corpse')*Math.PI*2;
+        const corpseId=`corpse_${target.id}`;
+        if(!db.world.ecologyCarcasses.some(x=>x.id===corpseId)) db.world.ecologyCarcasses.push({
+          id:corpseId,individual_id:target.id,species_id:target.species_id,habitat_id:habitatId,
+          x:patch.x+Math.cos(angle)*1.5,z:patch.z+Math.sin(angle)*1.5,
+          created_tick:day*96,decay_at_tick:(day+3)*96,state:'fresh',scavenged:false,
+          death_cause:'predation',predator_individual_id:hunter.id
+        });
+        db.world.ecologyCarcasses=db.world.ecologyCarcasses.slice(-120);
+        const event={id:`eco_predation_${hunter.id}_${target.id}_${day}`,day,tick:day*96,
+          type:'predation',species_id:target.species_id,species_name:MONSTER_SPECIES[target.species_id]?.monster_name||target.species_id,
+          predator_id:hunter.id,prey_id:target.id,corpse_id:corpseId,guarded,
+          detail:guarded?'捕食者突破亲代护卫，幼兽被捕杀':'捕食者成功追踪并捕杀猎物'};
+        pop.events.push(event);emitted.push(event);
+      }
+    }
+    pop.events=pop.events.slice(-40);
+    return emitted;
+  }
+  function advanceWildlifeScavenging(day) {
+    const registry=ensureWildlifeIndividuals(), badgers=registry.bySpecies.species_huimao||[];
+    for(const corpse of db.world.ecologyCarcasses||[]) {
+      if(corpse.scavenged||corpse.state==='decayed'||day-Math.floor(corpse.created_tick/96)<1) continue;
+      const patch=ECOLOGY_FOOD_PATCHES[corpse.habitat_id];if(!patch) continue;
+      const scavenger=badgers.filter(x=>x.alive!==false).find(x=>{
+        const home=ECOLOGY_FOOD_PATCHES[x.habitat_id];
+        return home&&Math.hypot(home.x-corpse.x,home.z-corpse.z)<=18;
+      });
+      if(!scavenger||ecologyStableRoll(`scavenge:${corpse.id}:${day}`)>=0.38) continue;
+      corpse.scavenged=true;corpse.scavenged_by=scavenger.id;corpse.scavenged_day=day;
+      corpse.state='scavenged';scavenger.scavenged_carrion=(scavenger.scavenged_carrion||0)+1;
+      scavenger.satiety=Math.min(100,(scavenger.satiety||70)+12);
+    }
   }
   function advanceWildlifePopulation() {
     const day=Math.floor(db.world.tick/96);
@@ -3434,7 +3524,7 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
         }
       }
       const dailyBirths=Object.fromEntries(Object.entries(pop.species).map(([id,p])=>[id,Math.max(0,(p.births||0)-(birthsBefore[id]||0))]));
-      advanceWildlifeIndividuals(d,dailyBirths);
+      advanceWildlifeIndividuals(d,dailyBirths);\n      advanceWildlifePredation(d);\n      advanceWildlifeScavenging(d);
     }
     pop.lastProcessedDay=day;
     pop.currentSeason=ecologySeason(day).id;
@@ -3495,6 +3585,7 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
     for(const corpse of corpses) {
       if(corpse.state==='decayed') continue;
       if(db.world.tick>=corpse.decay_at_tick) { corpse.state='decayed'; corpse.decayed_day=day; }
+      else if(corpse.scavenged) corpse.state='scavenged';
       else if(db.world.tick-corpse.created_tick>=96) corpse.state='decomposing';
     }
     db.world.ecologyCarcasses=corpses.filter(corpse=>corpse.state!=='decayed').slice(-120);
