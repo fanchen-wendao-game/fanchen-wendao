@@ -4138,6 +4138,36 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
     if(keys.length>120) for(const key of keys.slice(0,keys.length-120)) delete story.sharedEcologyEventLedger[key];
     spreadEcologyRumors(c);
   }
+  function refreshEcologyCommissions(c) {
+    ensureWorld();
+    const s=ensureStory(c);
+    c.ecologyCommissions ||= {};
+    const memories=[];
+    for(const [pid,entries] of Object.entries(db.world.npcMemory||{})) for(const memory of entries||[]) {
+      if(memory.characterId===c.id && memory.eventId && ['witness','hearsay'].includes(memory.source) && Number.isFinite(memory.x) && Number.isFinite(memory.z)) memories.push({pid,memory});
+    }
+    for(const {pid,memory} of memories) {
+      const eventId=String(memory.eventId);
+      if(c.ecologyCommissions[eventId]) continue;
+      const eventType=eventId.includes('predation_escape')?'predation_escape':eventId.includes('predation')?'predation':eventId.includes('scavenge')?'scavenging':null;
+      if(!eventType) continue;
+      const direct=memory.source==='witness';
+      const npc=NPCS.find(item=>item.person_id===pid);
+      const labels={predation:'调查捕食现场',predation_escape:'追查逃脱妖兽踪迹',scavenging:'调查妖兽遗骸痕迹'};
+      c.ecologyCommissions[eventId]={id:'eco_commission_'+eventId,event_id:eventId,event_type:eventType,
+        title:labels[eventType],publisher_id:pid,publisher_name:npc?.name||'附近村民',
+        source:memory.source,confidence:memory.confidence??(direct?1:0.58),evidence:memory.evidence||'生态事件相关记忆',
+        x:memory.x,z:memory.z,state:'available',created_tick:db.world.tick,accepted_tick:null,completed_tick:null,
+        reward_copper:eventType==='predation'?18:eventType==='predation_escape'?14:10};
+      if(Object.keys(c.ecologyCommissions).length>=30) break;
+    }
+    const commissions=Object.values(c.ecologyCommissions);
+    const active=commissions.filter(item=>['available','active'].includes(item.state));
+    if(active.length>12) for(const item of active.slice(0,active.length-12)) if(item.state==='available') item.state='expired';
+    return commissions.sort((a,b)=>b.created_tick-a.created_tick).map(item=>({...item,x:undefined,z:undefined,
+      objective:{place_id:'site_shixi',x:item.x,z:item.z,radius:8},
+      source_label:item.source==='witness'?'NPC亲眼目击':'NPC听人转述'}));
+  }
   function ecologyView(c, playerPos) {
     const e = ensureEcology(c);
     recordSharedWildlifeWitnesses(c,playerPos);
@@ -4826,6 +4856,41 @@ for (const [place, evs] of Object.entries(LOCATION_EVENTS_EXTRA)) LOCATION_EVENT
         spawns:MONSTER_SPAWNS.map(sp => ({ monster_id:sp.monster_id, species_id:sp.species_id, habitat_id:sp.habitat_id, x:sp.x, z:sp.z,
           sign_text:MONSTER_SPECIES[sp.species_id].sign_text, visual:MONSTER_SPECIES[sp.species_id].visual })),
         note:'物种属性/技能/掉落须观察辨识后由 /ecology 返回；临时程序化模型非正式资产' });
+    },
+    'GET /ecology/commissions': async (ctx) => {
+      const c=getOwned(ctx,ctx.query.get('characterId')); if(!c) return;
+      if(!requireFormal(c,ctx)) return;
+      const commissions=refreshEcologyCommissions(c);
+      save(); send(ctx,200,{ok:true,commissions});
+    },
+    'POST /ecology/commission': async (ctx) => {
+      const {characterId,event_id,op,requestId}=ctx.body;
+      const c=getOwned(ctx,characterId); if(!c) return;
+      if(!requireFormal(c,ctx)) return;
+      const commissions=refreshEcologyCommissions(c);
+      const item=c.ecologyCommissions?.[event_id];
+      if(!item) return send(ctx,404,{error:'没有这条生态委托'});
+      if(op==='accept') {
+        if(item.state==='active') return send(ctx,200,{ok:true,commission:item,duplicate:true});
+        if(item.state!=='available') return send(ctx,400,{error:'委托当前不可接取',state:item.state});
+        item.state='active'; item.accepted_tick=db.world.tick;
+      } else if(op==='refuse') {
+        if(item.state!=='available') return send(ctx,400,{error:'只有未接取的委托可以婉拒'});
+        item.state='refused'; item.refused_tick=db.world.tick;
+      } else if(op==='complete') {
+        if(item.state!=='active') return send(ctx,400,{error:'请先接取委托',state:item.state});
+        const pos=c.pos;
+        if(!pos||pos.place_id!=='site_shixi'||Math.hypot(pos.x-item.x,pos.z-item.z)>8)
+          return send(ctx,400,{error:'尚未抵达事件现场。请在3D世界实际走到标记附近，再确认调查。'});
+        item.state='completed'; item.completed_tick=db.world.tick;
+        addCopper(c,item.reward_copper,'生态调查委托：'+item.title);
+        c.relationships[item.publisher_id] ||= {closeness:10,trust:10,respect:10};
+        c.relationships[item.publisher_id].closeness+=2; c.relationships[item.publisher_id].trust+=1;
+        remember(item.publisher_id,c,'完成了生态调查委托《'+item.title+'》',{source:'shared',confidence:1,evidence:'当面回报调查结果'});
+        item.reward_claimed=true;
+      } else return send(ctx,400,{error:'op须为accept/refuse/complete'});
+      const updated=refreshEcologyCommissions(c);
+      save(); send(ctx,200,{ok:true,commission:c.ecologyCommissions[event_id],commissions:updated,character:pubChar(c)});
     },
     'GET /ecology': async (ctx) => {
       const c = getOwned(ctx, ctx.query.get('characterId')); if (!c) return;
