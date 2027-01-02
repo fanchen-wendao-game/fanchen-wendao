@@ -1841,6 +1841,7 @@ function showBattleResult(title, outcome, drops, resume='', witnesses=[]) {
 // ---- 第四步：妖兽生态同步 / 遭遇 / 3D战斗面板（服务端权威，游客只看不结算）----
 const monsterMeshes = new Map(); // monster_id -> {mesh,data,tx,tz,speed}
 const ecologyFoodMeshes = new Map(); // shared world food patches rendered as persistent terrain objects
+let ecologyWeatherSignature = null;
 let ecologyState = null, battleState = null, nearestMonster = null, encounterCooldownUntil = 0;
 const battleEl = document.getElementById('battle');
 async function loadEcologyMeta() {
@@ -1928,6 +1929,13 @@ function applyEcology(eco) {
   if (!eco) return;
   ecologyState = eco;
   updateEcologyFoodPatches(eco.foodPatches);
+  const weatherSignature = (eco.foodWeather || []).map(item => item.name).join('、') || '常态天气';
+  if (ecologyWeatherSignature !== null && ecologyWeatherSignature !== weatherSignature) {
+    showToast(weatherSignature === '常态天气'
+      ? '石溪村天气转为平常，野外资源恢复常态'
+      : '石溪村天气变化：' + weatherSignature + '（野外食物恢复速度已调整）');
+  }
+  ecologyWeatherSignature = weatherSignature;
   for (const m of eco.monsters || []) {
     const e = monsterMeshes.get(m.monster_id); if (!e) continue;
     const previousState = e.data?.current_state;
