@@ -733,6 +733,7 @@ test("3D ecology battle enforces spawn proximity, start replay, and dead-monster
   const battle = character.ecology.battle3d;
   // 以服务端状态构造确定性击杀条件：伤害远高于剩余生命，防御足以承受一次未命中后的反击。
   monster.hp = 1;
+  monster.maxHp = 1; // Keep HP ratio at 100% on a missed hit so the independent flee roll cannot end this victory fixture.
   battle.player_atk = 100000;
   battle.player_def = 100000;
   battle.player_hp = 100000;
