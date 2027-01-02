@@ -804,6 +804,36 @@ test("3D ecology battle enforces spawn proximity, start replay, and dead-monster
   assert.equal(respawned.z, respawned.home_z);
   assert.equal(respawned.respawn_at_tick, null);
   assert.equal(respawned.defeated_count, 1, "respawn must not erase the defeat history");
+
+  // 白天巡游回归：各物种按行为档案生成不同半径的栖息地活动点。
+  let patrolTick = Math.floor(snapshot.world_tick / 96) * 96 + 50;
+  if (patrolTick <= snapshot.world_tick) patrolTick += 96;
+  snapshot.world_tick = patrolTick;
+  snapshot.state.world.tick = patrolTick;
+  for (const m of Object.values(snapshot.state.characters[id].ecology.monsters)) {
+    if (m.species_id === "species_yehu") continue; // 夜行物种白天休息，不参与白天巡游断言
+    m.current_state = "forage";
+    m.waypoint = null;
+    m.aggro = false;
+    m.x = m.home_x; m.z = m.home_z;
+  }
+  const patrol = await call("POST", "/ecology/tick", {
+    characterId: id, place_id: "site_shixi", x: -20, z: 16, dt: 1
+  }, token);
+  assert.equal(patrol.status, 200, JSON.stringify(patrol.body));
+  const ecologyMonsters = snapshot.state.characters[id].ecology.monsters;
+  const patrolRadius = monsterId => {
+    const m = ecologyMonsters[monsterId];
+    return Math.hypot(m.waypoint.x - m.home_x, m.waypoint.z - m.home_z);
+  };
+  assert.ok(patrolRadius("mon_xilin_creek_n") >= 3.4 && patrolRadius("mon_xilin_creek_n") <= 7.6,
+    "territorial creek beasts must patrol close to their habitat");
+  assert.ok(patrolRadius("mon_huimao_forest_e") >= 6.9 && patrolRadius("mon_huimao_forest_e") <= 13.1,
+    "foragers must roam a wider feeding range");
+  assert.ok(patrolRadius("mon_qingjiao_slope") >= 8.9 && patrolRadius("mon_qingjiao_slope") <= 16.1,
+    "herbivores must use the broadest daytime grazing range");
+  assert.equal(ecologyMonsters.mon_yehu_hill.current_state, "rest",
+    "nocturnal species must rest during the daytime");
 });
 
 
