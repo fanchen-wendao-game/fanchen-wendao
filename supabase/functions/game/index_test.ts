@@ -933,6 +933,8 @@ test("3D ecology battle enforces spawn proximity, start replay, and dead-monster
     beast.forage_target_patch_id = null;
     beast.forage_progress = 0;
     beast.food_retry_tick = 0;
+    beast.territory_target_id = null;
+    beast.territory_cooldown_tick = 10000; // 本用例只测资源竞争，排除同点领地对峙的干扰。
     beast.aggro = false;
   }
   snapshot.state.characters[id].ecology.lastPlayerPos = { x:-20, z:16 };
