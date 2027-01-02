@@ -968,8 +968,10 @@ test("3D ecology battle enforces spawn proximity, start replay, and dead-monster
   assert.ok(snapshot.state.characters[id].ecology.monsters.mon_huimao_forest_e.hydration < 100,
     "hydration must not refill instantly at the water's edge");
   for (let i=0;i<3;i++) {
+    // 生态dt由服务端时钟计算，不采信客户端dt；推进测试时钟模拟真实经过的1.1秒。
+    snapshot.state.characters[id].ecology.lastTickMs = Date.now() - 1100;
     const sip = await call("POST", "/ecology/tick", {
-      characterId: id, place_id: "site_shixi", x: -20, z: 16, dt: 1
+      characterId: id, place_id: "site_shixi", x: -20, z: 16
     }, token);
     assert.equal(sip.status, 200, JSON.stringify(sip.body));
   }
