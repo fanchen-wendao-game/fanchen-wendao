@@ -1505,6 +1505,28 @@ test("wildlife hunger causes food-seeking and deterministic natural injury/death
   character.pos = { place_id: "site_shixi", x: -20, z: 16, heading: 0 };
   const initial = await handler({ method:"GET", pathname:"/ecology", headers:{ "x-forwarded-for":"127.0.0.1", authorization:`Bearer ${login.body.token}` }, query:new URLSearchParams({ characterId:id }) });
   assert.equal(initial.status, 200, JSON.stringify(initial.body));
+  const populationBefore = initial.body.ecology.population;
+  assert.equal(populationBefore.season, "spring");
+  assert.ok(populationBefore.populations.length >= 6, "shared ecology must expose all configured species populations");
+  const xilinBefore = populationBefore.populations.find(p => p.species_id === "species_xilin");
+  assert.ok(xilinBefore && xilinBefore.count > 0 && xilinBefore.count <= xilinBefore.capacity);
+  snapshot.state.world.ecologyFood.food_creek.stock = 0;
+  const rest = await call("POST", "/action", {
+    characterId: id, action: "rest", ticks: 288, requestId: "wildlife-population-three-days"
+  }, login.body.token);
+  assert.equal(rest.status, 200, JSON.stringify(rest.body));
+  const afterRest = await handler({ method:"GET", pathname:"/ecology",
+    headers:{ "x-forwarded-for":"127.0.0.1", authorization:`Bearer ${login.body.token}` },
+    query:new URLSearchParams({ characterId:id }) });
+  assert.equal(afterRest.status, 200, JSON.stringify(afterRest.body));
+  const populationAfter = afterRest.body.ecology.population;
+  assert.ok(populationAfter.day >= populationBefore.day + 3, "world-time advancement must process every elapsed ecology day");
+  assert.ok(snapshot.state.world.ecologyFood.food_creek.stock > 0, "depleted food patches must regenerate over elapsed days");
+  for (const species of populationAfter.populations) {
+    assert.ok(species.count >= 0 && species.count <= species.capacity, "population must stay within carrying capacity");
+    assert.equal(species.habitats.reduce((sum, habitat) => sum + habitat.count, 0), species.count,
+      "habitat distribution must equal the species population total");
+  }
   const monsterId = "mon_huimao_forest_e";
   const monster = snapshot.state.characters[id].ecology.monsters[monsterId];
   assert.equal(monster.satiety, 100, "new wildlife must start with full satiety");
