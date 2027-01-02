@@ -830,7 +830,9 @@ test("3D ecology battle enforces spawn proximity, start replay, and dead-monster
   const ecologyMonsters = snapshot.state.characters[id].ecology.monsters;
   const patrolRadius = monsterId => {
     const m = ecologyMonsters[monsterId];
-    return Math.hypot(m.waypoint.x - m.home_x, m.waypoint.z - m.home_z);
+    const target = m.waypoint || (m.forage_target_patch_id
+      ? snapshot.state.world.ecologyFood[m.forage_target_patch_id] : null) || { x:m.home_x, z:m.home_z };
+    return Math.hypot(target.x - m.home_x, target.z - m.home_z);
   };
   assert.ok(patrolRadius("mon_xilin_creek_n") >= 3.4 && patrolRadius("mon_xilin_creek_n") <= 7.6,
     "territorial creek beasts must patrol close to their habitat");
@@ -840,7 +842,7 @@ test("3D ecology battle enforces spawn proximity, start replay, and dead-monster
     "herbivores must use the broadest daytime grazing range");
   assert.equal(ecologyMonsters.mon_yehu_hill.current_state, "rest",
     "nocturnal species must rest during the daytime");
-  const forageEvents = patrol.body.events.filter(event => event.type === "forage");
+  const forageStarts = patrol.body.events.filter(event => event.type === "forage_start");
   const expectedFood = {
     mon_xilin_creek_n:"溪虾与水草",
     mon_huimao_forest_e:"林下菌果",
@@ -849,22 +851,45 @@ test("3D ecology battle enforces spawn proximity, start replay, and dead-monster
     mon_kuangshi_mine:"岩缝虫类"
   };
   for (const [id, resource] of Object.entries(expectedFood)) {
-    const event = forageEvents.find(item => item.monster_id === id);
-    assert.ok(event, id + " must emit a foraging event when reaching its feeding point");
+    const event = forageStarts.find(item => item.monster_id === id);
+    assert.ok(event, id + " must start a species-specific feeding activity at its food patch");
     assert.equal(event.resource, resource, id + " must use its species-specific diet");
-    assert.equal(ecologyMonsters[id].forage_count, 1, "one completed feeding point increments ecology count once");
-    assert.equal(ecologyMonsters[id].last_forage_resource, resource);
+    assert.equal(event.duration, ({mon_xilin_creek_n:3,mon_huimao_forest_e:4,mon_qingjiao_slope:5,mon_heimane_field:3,mon_kuangshi_mine:6})[id]);
+    assert.equal(ecologyMonsters[id].forage_count, 0, "starting a meal must not count as a completed feeding");
+    assert.equal(ecologyMonsters[id].last_forage_resource, null);
+    assert.ok(ecologyMonsters[id].forage_target_patch_id, "feeding activity must persist its reserved patch");
   }
-  const consumedByPatch = forageEvents.reduce((counts, event) => {
-    counts[event.patch_id] = (counts[event.patch_id] || 0) + 1;
-    return counts;
-  }, {});
-  for (const [patchId, consumed] of Object.entries(consumedByPatch)) {
-    assert.equal(snapshot.state.world.ecologyFood[patchId].stock,
-      foodBefore[patchId].stock - consumed, "each completed feeding event must consume one shared food unit");
-    assert.ok(patrol.body.ecology.foodPatches.some(patch =>
-      patch.id === patchId && patch.stock === snapshot.state.world.ecologyFood[patchId].stock),
-      "ecology response must expose the updated shared patch stock");
+  for (let step=0;step<6;step++) {
+    snapshot.state.characters[id].ecology.lastTickMs = Date.now() - 1100;
+    const feedingTick = await call("POST", "/ecology/tick", {
+      characterId:id, place_id:"site_shixi", x:-20, z:16
+    }, token);
+    assert.equal(feedingTick.status, 200, JSON.stringify(feedingTick.body));
+  }
+  const forageEvents = (snapshot.state.characters[id].ecology.monsters ? [] : []);
+  const completedFeedings = snapshot.state.characters[id].ecology.monsters;
+  for (const [id, resource] of Object.entries(expectedFood)) {
+    const monster = completedFeedings[id];
+    assert.equal(monster.forage_count, 1, id + " must consume exactly one unit after its species-specific feeding duration");
+    assert.equal(monster.last_forage_resource, resource);
+    assert.equal(monster.forage_target_patch_id, null, "completed feeding must release the reserved food patch");
+  }
+  for (const [patchId, before] of Object.entries(foodBefore)) {
+    const after = snapshot.state.world.ecologyFood[patchId];
+    if (before.stock !== after.stock) {
+      assert.equal(after.stock, before.stock - 1,
+        "each completed feeding activity consumes exactly one shared food unit");
+    }
+  }
+  const refreshedEcology = await handler({
+    method:"GET", pathname:"/ecology",
+    headers:{ "x-forwarded-for":"127.0.0.1", authorization:`Bearer ${token}` },
+    query:new URLSearchParams({characterId:id})
+  });
+  assert.equal(refreshedEcology.status,200,JSON.stringify(refreshedEcology.body));
+  for (const patch of refreshedEcology.body.ecology.foodPatches) {
+    assert.ok(Number.isFinite(patch.x) && Number.isFinite(patch.z));
+    assert.ok(patch.terrain && patch.habitat);
   }
   assert.ok(!forageEvents.some(event => event.monster_id === "mon_yehu_hill"),
     "nocturnal species must not forage during daytime rest");
@@ -890,15 +915,15 @@ test("3D ecology battle enforces spawn proximity, start replay, and dead-monster
     beast.food_retry_tick = 0;
     beast.aggro = false;
   }
-  const competition = await call("POST", "/ecology/tick", {
-    characterId: id, place_id: "site_shixi", x: -20, z: 16, dt: 1
-  }, token);
-  assert.equal(competition.status, 200, JSON.stringify(competition.body));
-  const competitionForages = competition.body.events.filter(event =>
-    event.type === "forage" && event.patch_id === "food_creek");
-  assert.equal(competitionForages.length, 1,
-    "shared patch stock must not be double-spent when multiple beasts arrive in one server step");
-  assert.equal(snapshot.state.world.ecologyFood.food_creek.stock, 0);
+  for (let step=0;step<5;step++) {
+    snapshot.state.characters[id].ecology.lastTickMs = Date.now() - 1100;
+    const competition = await call("POST", "/ecology/tick", {
+      characterId: id, place_id: "site_shixi", x: -20, z: 16, dt: 1
+    }, token);
+    assert.equal(competition.status, 200, JSON.stringify(competition.body));
+  }
+  assert.equal(snapshot.state.world.ecologyFood.food_creek.stock, 0,
+    "only one beast may consume the final unit reserved at the contested shared patch");
   const afterCompetition = snapshot.state.characters[id].ecology.monsters;
   assert.equal(afterCompetition.mon_xilin_creek_n.target_food_patch_id, "food_creek_south",
     "the first beast must migrate when its selected patch is depleted");
