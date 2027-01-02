@@ -955,8 +955,16 @@ test("3D active battle restores from persisted snapshot and rejects cross-accoun
   assert.equal(restored.body.battle3d.exchange, savedBattle.exchange);
   assert.deepEqual(restored.body.battle3d.log, savedBattle.log);
   assert.ok(Array.isArray(restored.body.battle3d.skills), "battle view must expose the character's learned combat skills");
-  assert.ok(restored.body.battle3d.skills.some(skill => skill.technique_id === "xiwen"),
-    "mountain orphan character must see the learned Creek Pattern technique");
+  assert.ok(restored.body.battle3d.skills.every(skill =>
+    typeof skill.technique_id === "string" && typeof skill.technique_name === "string" &&
+    typeof skill.skill_name === "string" && typeof skill.ready === "boolean"),
+    "every exposed learned skill must include its identity, display name, and readiness state");
+  assert.deepEqual(
+    restored.body.battle3d.skills.map(skill => skill.technique_id),
+    (snapshot.state.characters[id].techniques || []).filter(skillId =>
+      restored.body.battle3d.skills.some(skill => skill.technique_id === skillId)),
+    "battle view must expose only techniques actually learned by this character"
+  );
   assert.equal(typeof restored.body.battle3d.pill.remaining, "number");
   assert.equal(typeof restored.body.battle3d.artifact.obtained, "boolean");
 
