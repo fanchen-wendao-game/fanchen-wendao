@@ -1905,7 +1905,12 @@ async function ecologyTick(now) {
         else if (ev.type === 'deaggro') showToast('妖兽放弃追击，返回栖息地');
         else if (ev.type === 'forage') {
           const name = monsterMeshes.get(ev.monster_id)?.data?.monster_name || '妖兽';
-          showToast(name + '正在' + (ev.terrain || '栖息地') + '觅食：' + ev.resource);
+          showToast(name + '正在' + (ev.terrain || '栖息地') + '觅食：' + ev.resource +
+            (Number.isFinite(ev.patch_stock) ? '（食物余量 ' + ev.patch_stock + '/' + ev.patch_max + '）' : ''));
+        }
+        else if (ev.type === 'forage_depleted') {
+          const name = monsterMeshes.get(ev.monster_id)?.data?.monster_name || '妖兽';
+          showToast(name + '发现' + (ev.patch_name || '食物带') + '暂时枯竭，正在寻找其他食物');
         }
         else if (ev.type === 'respawn') {
           const name = monsterMeshes.get(ev.monster_id)?.data?.monster_name || '妖兽';
