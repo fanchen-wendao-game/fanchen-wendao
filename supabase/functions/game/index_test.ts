@@ -922,8 +922,9 @@ test("3D ecology battle enforces spawn proximity, start replay, and dead-monster
   const creekSouth = snapshot.state.world.ecologyFood.food_creek_south;
   creekNorth.stock = 1;
   creekSouth.stock = 7;
-  const northBeast = ecologyMonsters.mon_xilin_creek_n;
-  const southBeast = ecologyMonsters.mon_xilin_creek_s;
+  const competitionMonsters = snapshot.state.characters[id].ecology.monsters;
+  const northBeast = competitionMonsters.mon_xilin_creek_n;
+  const southBeast = competitionMonsters.mon_xilin_creek_s;
   for (const beast of [northBeast, southBeast]) {
     beast.current_state = "forage";
     beast.x = -43; beast.z = -36;
@@ -932,6 +933,7 @@ test("3D ecology battle enforces spawn proximity, start replay, and dead-monster
     beast.food_retry_tick = 0;
     beast.aggro = false;
   }
+  snapshot.state.characters[id].ecology.lastPlayerPos = { x:-20, z:16 };
   for (let step=0;step<5;step++) {
     snapshot.state.characters[id].ecology.lastTickMs = Date.now() - 1100;
     const competition = await call("POST", "/ecology/tick", {
