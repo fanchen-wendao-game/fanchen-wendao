@@ -731,6 +731,8 @@ test("3D ecology battle enforces spawn proximity, start replay, and dead-monster
   const character = snapshot.state.characters[id];
   const monster = character.ecology.monsters[monsterId];
   const battle = character.ecology.battle3d;
+  // 将本测试中的战斗位置放到阿禾身边，验证目击事实只写入实际在场 NPC 的记忆。
+  monster.x = -20; monster.z = 16;
   // 以服务端状态构造确定性击杀条件：伤害远高于剩余生命，防御足以承受一次未命中后的反击。
   monster.hp = 1;
   monster.maxHp = 1; // Keep HP ratio at 100% on a missed hit so the independent flee roll cannot end this victory fixture.
@@ -744,7 +746,7 @@ test("3D ecology battle enforces spawn proximity, start replay, and dead-monster
     snapshot.state.characters[id].ecology.battle3d.last_action_ms = 0;
     const acted = await call("POST", "/battle3d", {
       characterId: id, op: "act", action: "attack", place_id: "site_shixi",
-      x: -43, z: -36, requestId: `battle3d-victory-${attempt}`
+      x: -20, z: 16, requestId: `battle3d-victory-${attempt}`
     }, token);
     assert.equal(acted.status, 200, JSON.stringify(acted.body));
     if (acted.body.done) victory = acted.body;
@@ -767,6 +769,17 @@ test("3D ecology battle enforces spawn proximity, start replay, and dead-monster
       `inventory must match independent drop result for ${drop.item_id}`);
   }
   assert.ok(settledCharacter.story.eventLedger.some(e => e.event_id === "beast_battle" && e.outcome === "victory"));
+  assert.ok(victory.body.witnesses.includes("person_a_he"), "NPC within 25m must be returned as a witness");
+  const witnessFact = settledCharacter.story.facts.find(f => f.fact_id.includes("_victory_"));
+  assert.ok(witnessFact, "the battle fact must be recorded");
+  assert.ok(settledCharacter.story.npcKnowledge.person_a_he?.includes(witnessFact.fact_id),
+    "only the witnessing NPC must gain knowledge of the battle fact");
+  const topicsAfterWitness = await call("POST", "/dialogue", {
+    characterId: id, npc: "person_a_he", op: "topics"
+  }, token);
+  assert.equal(topicsAfterWitness.status, 200, JSON.stringify(topicsAfterWitness.body));
+  assert.equal(topicsAfterWitness.body.topics.find(topic => topic.id === "memory")?.available, true,
+    "a witnessed battle must unlock the NPC memory topic for this character");
   const locked = await call("POST", "/battle3d", {
     characterId: id, op: "start", monster_id: monsterId, place_id: "site_shixi",
     x: -43, z: -36, requestId: "battle3d-dead-retry"
