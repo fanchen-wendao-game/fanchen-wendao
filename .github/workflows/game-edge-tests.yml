@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - "supabase/functions/game/**"
+      - "3d/main.js"
       - ".github/workflows/game-edge-tests.yml"
   pull_request:
     paths:
@@ -25,5 +26,7 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: "22"
+      - name: Check 3D client JavaScript syntax
+        run: node --input-type=module --check < 3d/main.js
       - name: Run edge persistence failure-injection tests
         run: node --experimental-strip-types --test supabase/functions/game/index_test.ts
