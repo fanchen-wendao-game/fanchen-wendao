@@ -1770,7 +1770,7 @@ function cHasTribulationArtifact() {
     window.__fcCultivationCharacter.artifact.durability > 0;
 }
 
-function showBattleResult(title, outcome, drops, resume='') {
+function showBattleResult(title, outcome, drops, resume='', witnesses=[]) {
   resetWorldInput(); dialogueOpen = true;
   document.getElementById('dlgTitle').textContent = title;
   const obtained = (Array.isArray(drops) ? drops : []).filter(drop => drop?.got === true);
@@ -1787,7 +1787,11 @@ function showBattleResult(title, outcome, drops, resume='') {
     : outcome === 'beast_fled' ? '妖兽逃离，不计击败、无掉落。'
     : outcome === 'victory' ? '击败已由服务端确认，掉落已结算至背包。'
     : '已回到3D世界原地，位置未被传送。';
-  document.getElementById('dlgBody').innerHTML = `<p>${escapeHtml(summary)}</p>${rewardHtml}${resume ? `<p class="note">${escapeHtml(resume)}</p>` : ''}`;
+  const witnessNames = (Array.isArray(witnesses) ? witnesses : []).map(id => npcMeshes.find(npc => npc.def.person_id === id)?.def.name).filter(Boolean);
+  const witnessHtml = witnessNames.length
+    ? `<section class="battle-witness"><b>目击此事</b><p>${witnessNames.map(escapeHtml).join('、')}亲眼见到了这场冲突。消息与印象已记录，后续相遇时可能影响对话。</p></section>`
+    : '<p class="note">附近没有村民目击这场战斗。</p>';
+  document.getElementById('dlgBody').innerHTML = `<p>${escapeHtml(summary)}</p>${rewardHtml}${witnessHtml}${resume ? `<p class="note">${escapeHtml(resume)}</p>` : ''}`;
   dlgEl.classList.add('show');
 }
 
@@ -2042,7 +2046,7 @@ async function battleAct(action) {
     const title = { victory: '战斗胜利', defeat: '不敌重伤', retreated: '成功撤退',
       beast_fled: '妖兽逃离', draw: '缠斗未决' }[r.j.outcome] || '战斗结束';
     const resume = r.j.travelResume ? '原赶路已暂停，点任务可继续/重新规划，或取消。' : '';
-    showBattleResult(title, r.j.outcome, r.j.drops || [], resume);
+    showBattleResult(title, r.j.outcome, r.j.drops || [], resume, r.j.witnesses || []);
     if (r.j.travelResume) showTravelBar('战斗结束，点任务继续赶路');
   } else showBattle(r.j.battle3d);
 }
